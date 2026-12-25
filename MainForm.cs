@@ -919,16 +919,19 @@ public sealed class MainForm : Form
     private void SetSelfState(string key, params object?[] args)
     {
         _selfStateKey = key; _selfStateArgs = args; Invalidate();
-        var canUpdateAll = _selfOnly && key == "self.latest" && !_massUpdateOpen;
+        // Кнопка нужна не только при ручном запуске SiaUpdater.exe без аргументов.
+        // Когда окно открыто из SiaAI-Status или другой программы, слева всё равно
+        // идёт самообновление SiaUpdater — состояние «последняя версия» общее.
+        var canUpdateAll = key == "self.latest" && !_massUpdateOpen;
         _btnUpdateAll.Visible = canUpdateAll;
-        _btnUpdateAll.Enabled = canUpdateAll;
+        _btnUpdateAll.Enabled = canUpdateAll && !_running;
         if (canUpdateAll) _btnUpdateAll.BringToFront();
     }
 
     /// <summary>Кнопка под «Установлена последняя версия»: открыть форму соседних папок Sia*.</summary>
     private void OpenUpdateAll()
     {
-        if (!_selfOnly || _selfStateKey != "self.latest" || _massUpdateOpen) return;
+        if (_selfStateKey != "self.latest" || _massUpdateOpen || _running) return;
         var own = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         var root = Path.GetDirectoryName(own) ?? own;
         _massUpdateOpen = true;
@@ -1590,6 +1593,7 @@ public sealed class MainForm : Form
         _btnUpdate.Enabled = Upd.UpdateUrl is not null;
         _btnGitHub.Enabled = Upd.GitHubOffer is not null;
         _btnSave.Enabled = Upd.UpdateUrl is not null || Upd.GitHubOffer is not null;
+        _btnUpdateAll.Enabled = _selfStateKey == "self.latest" && !_massUpdateOpen;
         _btnDotnet.Enabled = true;
         _btnFixAll.Enabled = true;
         _btnCancel.Enabled = false;
@@ -1673,7 +1677,7 @@ public sealed class MainForm : Form
         Upd.InstalledAfter = "";
         Upd.ZipExeVersion = "";
         _sourceChosenByUser = true;
-        _running = true; _btnUpdate.Enabled = false; _btnGitHub.Enabled = false; _btnCancel.Enabled = true; _btnSave.Enabled = false; _btnDotnet.Enabled = false; _btnFixAll.Enabled = false;
+        _running = true; _btnUpdate.Enabled = false; _btnGitHub.Enabled = false; _btnCancel.Enabled = true; _btnSave.Enabled = false; _btnDotnet.Enabled = false; _btnFixAll.Enabled = false; _btnUpdateAll.Enabled = false;
         if (fromGitHub && github is not null) SelectGitHubForDisplay(github);
         else SelectStoreForDisplay(resetPlan: true);
         Upd.State = "обновление";
