@@ -56,7 +56,7 @@ public static class Updater
             {
                 onDownloadPercent?.Invoke(Math.Clamp(p, 0, 100));
                 onPercent(Math.Min(60, p * 60 / 100));
-            }, ct, backupUrl);
+            }, ct, backupUrl, expectedSha: sha);
             onDownloadPercent?.Invoke(100);
             Log.Write($"скачано: {new FileInfo(zip).Length} байт");
 

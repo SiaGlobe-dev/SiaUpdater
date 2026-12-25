@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Net.Security;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading;
@@ -27,12 +28,14 @@ public static class Net
 
     private static HttpClient? _client;
     private static HttpClient? _probe;
+    private static readonly TlsObservation ClientTls = new();
+    private static readonly TlsObservation ProbeTls = new();
 
     /// Клиент для скачивания архива: ответа ждёт долго (архив большой), соединяется быстро.
-    public static HttpClient Client => _client ??= Build(TimeSpan.FromSeconds(120));
+    public static HttpClient Client => _client ??= Build(TimeSpan.FromSeconds(120), ClientTls);
 
     /// Клиент для проверки: и соединение, и ответ — коротко.
-    private static HttpClient Probe => _probe ??= Build(TimeSpan.FromMilliseconds(CatalogMs));
+    private static HttpClient Probe => _probe ??= Build(TimeSpan.FromMilliseconds(CatalogMs), ProbeTls);
 
     private static readonly Lazy<X509Certificate2> RootCert = new(() => Load("root_ca.pem"));
     private static readonly Lazy<X509Certificate2> SubCert = new(() => Load("sub_ca.pem"));
@@ -73,7 +76,67 @@ public static class Net
         }
     }
 
-    private static HttpClient Build(TimeSpan timeout)
+    /// Последнее решение проверки сертификата для конкретного HttpClient.
+    /// Это позволяет отличить отказ цепочки (SslPolicyErrors) от TLS alert/сброса,
+    /// когда сертификат вообще не дошёл до callback или уже был принят.
+    private sealed class TlsObservation
+    {
+        private readonly object _gate = new();
+        private long _version;
+        private bool _seen;
+        private bool _accepted;
+        private SslPolicyErrors _errors;
+        private X509ChainStatusFlags _flags = X509ChainStatusFlags.NoError;
+        private string _subject = "";
+
+        public void Reset()
+        {
+            lock (_gate)
+            {
+                _version++;
+                _seen = false;
+                _accepted = false;
+                _errors = SslPolicyErrors.None;
+                _flags = X509ChainStatusFlags.NoError;
+                _subject = "";
+            }
+        }
+
+        public void Record(X509Certificate? cert, SslPolicyErrors errors, bool accepted, X509ChainStatusFlags flags)
+        {
+            lock (_gate)
+            {
+                _version++;
+                _seen = true;
+                _accepted = accepted;
+                _errors = errors;
+                _flags = flags;
+                try { _subject = cert is null ? "" : new X509Certificate2(cert).Subject; } catch { _subject = ""; }
+            }
+        }
+
+        public TlsSnapshot Snapshot()
+        {
+            lock (_gate)
+                return new TlsSnapshot
+                {
+                    Version = _version, Seen = _seen, Accepted = _accepted,
+                    Errors = _errors, ChainFlags = _flags, Subject = _subject
+                };
+        }
+    }
+
+    private sealed class TlsSnapshot
+    {
+        public long Version { get; init; }
+        public bool Seen { get; init; }
+        public bool Accepted { get; init; }
+        public SslPolicyErrors Errors { get; init; }
+        public X509ChainStatusFlags ChainFlags { get; init; }
+        public string Subject { get; init; } = "";
+    }
+
+    private static HttpClient Build(TimeSpan timeout, TlsObservation observation)
     {
         var handler = new SocketsHttpHandler
         {
@@ -85,7 +148,7 @@ public static class Net
             // Обычная проверка Windows + наша цепочка русских корневых сертификатов.
             SslOptions = new System.Net.Security.SslClientAuthenticationOptions
             {
-                RemoteCertificateValidationCallback = (_, cert, chain, errors) => Accept(cert, errors, chain)
+                RemoteCertificateValidationCallback = (_, cert, chain, errors) => Accept(cert, errors, chain, observation)
             }
         };
 
@@ -98,15 +161,24 @@ public static class Net
 
     /// Сертификат наш: обычная цепочка Windows либо русский доверенный центр.
     private static bool Accept(X509Certificate? cert, System.Net.Security.SslPolicyErrors errors,
-        X509Chain? presented)
+        X509Chain? presented, TlsObservation observation)
     {
-        if (errors == System.Net.Security.SslPolicyErrors.None) return true;
-        if (cert is null) return false;
+        if (errors == System.Net.Security.SslPolicyErrors.None)
+        {
+            observation.Record(cert, errors, true, X509ChainStatusFlags.NoError);
+            return true;
+        }
+        if (cert is null)
+        {
+            observation.Record(null, errors, false, X509ChainStatusFlags.NotSignatureValid);
+            return false;
+        }
 
         try
         {
             var leaf = cert as X509Certificate2 ?? new X509Certificate2(cert);
             using var chain = new X509Chain();
+            var customFlags = X509ChainStatusFlags.NoError;
             chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
             chain.ChainPolicy.CustomTrustStore.Add(RootCert.Value);
             chain.ChainPolicy.CustomTrustStore.Add(SubCert.Value);
@@ -127,10 +199,15 @@ public static class Net
                 }
             }
 
-            return chain.Build(leaf);
+            var accepted = chain.Build(leaf);
+            if (!accepted)
+                foreach (var status in chain.ChainStatus) customFlags |= status.Status;
+            observation.Record(cert, errors, accepted, customFlags);
+            return accepted;
         }
         catch
         {
+            observation.Record(cert, errors, false, X509ChainStatusFlags.NotSignatureValid);
             return false;
         }
     }
@@ -200,8 +277,10 @@ public static class Net
     /// HTTP-резерв допустим только по явному backupUrl и только с проверкой SHA
     /// из основного HTTPS-источника; произвольные http-ссылки EnsureAllowed не пускает.
     public static async Task DownloadAsync(string url, string path, Action<int> progress,
-        CancellationToken ct = default, string? backupUrl = null)
+        CancellationToken ct = default, string? backupUrl = null, string expectedSha = "")
     {
+        var expected = (expectedSha ?? "").Trim();
+        var hasReferenceSha = IsSha256Hex(expected);
         var candidates = new List<(string Url, string Label)>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         void Add(string? candidate, string label)
@@ -217,7 +296,7 @@ public static class Net
         if (backup.Length > 0 && !backup.Equals(url, StringComparison.OrdinalIgnoreCase))
         {
             Add(backup, "Sia Store (резерв HTTPS)");
-            if (Uri.TryCreate(backup, UriKind.Absolute, out var backupUri)
+            if (hasReferenceSha && Uri.TryCreate(backup, UriKind.Absolute, out var backupUri)
                 && backupUri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
                 && (backupUri.Host.Equals("siaplc.ru", StringComparison.OrdinalIgnoreCase)
                     || backupUri.Host.Equals("store.siaplc.ru", StringComparison.OrdinalIgnoreCase)))
@@ -239,17 +318,35 @@ public static class Net
                 }
                 catch { }
             }
+            else if (!hasReferenceSha)
+            {
+                Log.Write("сеть: HTTP-резерв Sia Store не добавлен — нет корректного эталонного SHA-256 из programs.json");
+            }
         }
 
         Exception? last = null;
+        var publicHttpAttempted = false;
         for (var i = 0; i < candidates.Count; i++)
         {
             var candidate = candidates[i];
+            var isPublicHttp = IsPublicSiteHttp(candidate.Url);
             try
             {
+                if (isPublicHttp)
+                {
+                    publicHttpAttempted = true;
+                    if (!hasReferenceSha)
+                    {
+                        try { if (File.Exists(path)) File.Delete(path); } catch { }
+                        throw new ArchiveIntegrityException("HTTP-резерв Sia Store запрещён: в programs.json нет корректного эталонного SHA-256. Архив не загружен, операция прервана.");
+                    }
+                }
                 // Политика HTTPS/local проверяется для обычных адресов. Явно
                 // подготовленный резерв уже прошёл эту политику выше.
+                ClientTls.Reset();
                 await DownloadOneAsync(candidate.Url, path, progress, ct, enforcePolicy: i == 0 || candidate.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase));
+                if (isPublicHttp)
+                    VerifyHttpReferenceSha(path, expected, candidate.Url);
                 if (i > 0)
                 {
                     Upd.DownloadSource = candidate.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
@@ -257,9 +354,16 @@ public static class Net
                         : "Sia Store (резерв HTTP)";
                     Upd.DownloadUrl = candidate.Url;
                     Upd.DownloadOrigin = candidate.Label;
-                    Log.Write($"сеть: ПЕРЕКЛЮЧИЛСЯ НА РЕЗЕРВ — {candidate.Label}; файл дальше проверяется по SHA-256 основного источника");
+                    Log.Write(isPublicHttp
+                        ? $"сеть: ПЕРЕКЛЮЧИЛСЯ НА РЕЗЕРВ — {candidate.Label}; SHA-256 архива из HTTP сверен с эталоном programs.json — файл принят"
+                        : $"сеть: ПЕРЕКЛЮЧИЛСЯ НА РЕЗЕРВ — {candidate.Label}; файл дальше проверяется по SHA-256 основного источника");
                 }
                 return;
+            }
+            catch (ArchiveIntegrityException)
+            {
+                try { if (File.Exists(path)) File.Delete(path); } catch { }
+                throw;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -268,14 +372,38 @@ public static class Net
             catch (Exception e)
             {
                 last = e;
-                Log.Write($"сеть: {candidate.Label} — {FaultOf(e)} · {e.Message}");
+                Log.Write($"сеть: {candidate.Label} — {DescribeFailure(e, ClientTls.Snapshot())} · {e.Message}");
                 try { if (File.Exists(path)) File.Delete(path); } catch { }
+
+                // Прямая загрузка из Sia Store: HTTPS не установил соединение —
+                // только теперь и только для siaplc.ru пробуем тот же путь по http.
+                // Без корректного эталонного SHA-256 HTTP запрещён; проверка будет
+                // выполнена до возврата файла вызывающему коду.
+                if (IsPublicSite(candidate.Url) && IsTransportFailure(e))
+                {
+                    if (!hasReferenceSha)
+                    {
+                        Log.Write("сеть: HTTP-резерв запрещён — HTTPS не установлен, а эталонного SHA-256 из programs.json нет. Архив не загружен.");
+                        throw new ArchiveIntegrityException("HTTPS-соединение с Sia Store не установлено, а безопасный HTTP-резерв запрещён: в programs.json нет эталонного SHA-256. Архив не загружен; файлы не изменены.", e);
+                    }
+                    var publicHttp = "http://" + candidate.Url.Substring("https://".Length);
+                    if (seen.Add(publicHttp))
+                    {
+                        candidates.Add((publicHttp, "Sia Store (резерв HTTP по имени)"));
+                        Log.Write($"сеть: HTTPS/TLS не установлен — пробую {publicHttp}; обязательна сверка SHA-256 с эталоном {expected}");
+                    }
+                }
                 if (i + 1 < candidates.Count)
                     Log.Write($"сеть: {candidate.Label} не сработал — пробую резерв: {candidates[i + 1].Label}");
             }
         }
 
-        if (last is not null) throw last;
+        if (last is not null)
+        {
+            if (publicHttpAttempted)
+                throw new ArchiveIntegrityException("HTTPS-загрузка не удалась, и резервный HTTP-адрес Sia Store тоже не сработал. Архив не загружен; повторите позже или выберите другой источник.", last);
+            throw last;
+        }
         throw new HttpRequestException("нет адресов для скачивания: " + url);
     }
 
@@ -293,7 +421,7 @@ public static class Net
         if (!resp.IsSuccessStatusCode)
         {
             Log.Write($"сеть: ОШИБКА качания {url} → {path}: HTTP {(int)resp.StatusCode} {resp.ReasonPhrase} — {Describe(resp)}");
-            throw new HttpRequestException($"{(int)resp.StatusCode} {resp.ReasonPhrase}: {Describe(resp)}");
+            throw new HttpRequestException($"{(int)resp.StatusCode} {resp.ReasonPhrase}: {Describe(resp)}", null, resp.StatusCode);
         }
 
         Log.Write($"сеть: ответ {resp.StatusCode} от {resp.RequestMessage?.RequestUri} — пишу в {path}");
@@ -399,7 +527,7 @@ public static class Net
             if (!IsCertificateProblem(first) || !IsPublicSite(url)) throw;
 
             var http = "http://" + url.Substring("https://".Length);
-            Log.Write($"сеть: HTTPS не принят — пробую {http}");
+            Log.Write($"сеть: HTTPS/TLS не установлен ({FaultOf(first)}) — пробую {http}");
             return Probe.GetStringAsync(http).GetAwaiter().GetResult();
         }
     }
@@ -415,7 +543,7 @@ public static class Net
         catch (Exception first) when (url.StartsWith("https://siaplc.ru/") || url.StartsWith("https://store.siaplc.ru/"))
         {
             var http = "http://" + url.Substring("https://".Length);
-            Log.Write($"сеть: HTTPS не принят ({first.Message}) — пробую {http}");
+            Log.Write($"сеть: HTTPS/TLS не установлен ({FaultOf(first)}; {first.Message}) — пробую {http}");
             return Client.GetStringAsync(http).GetAwaiter().GetResult();
         }
     }
@@ -431,6 +559,52 @@ public static class Net
         url.StartsWith("https://siaplc.ru/", StringComparison.OrdinalIgnoreCase)
         || url.StartsWith("https://store.siaplc.ru/", StringComparison.OrdinalIgnoreCase);
 
+    private static bool IsPublicSiteHttp(string url) =>
+        url.StartsWith("http://siaplc.ru/", StringComparison.OrdinalIgnoreCase)
+        || url.StartsWith("http://store.siaplc.ru/", StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsSha256Hex(string? sha)
+    {
+        var value = (sha ?? "").Trim();
+        return value.Length == 64 && value.All(Uri.IsHexDigit);
+    }
+
+    private static string Sha256Of(string path)
+    {
+        using var input = File.OpenRead(path);
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(input)).ToLowerInvariant();
+    }
+
+    /// <summary>HTTP-архив принимается только при точном совпадении с эталонным SHA-256 каталога.</summary>
+    private static void VerifyHttpReferenceSha(string path, string expected, string url)
+    {
+        if (!IsSha256Hex(expected))
+        {
+            try { if (File.Exists(path)) File.Delete(path); } catch { }
+            throw new ArchiveIntegrityException("HTTP-резерв Sia Store запрещён: отсутствует эталонный SHA-256 из programs.json. Файл удалён, операция прервана.");
+        }
+        var actual = Sha256Of(path);
+        if (!actual.Equals(expected, StringComparison.OrdinalIgnoreCase))
+        {
+            try { if (File.Exists(path)) File.Delete(path); } catch { }
+            Log.Write($"сеть: HTTP-резерв {url} — SHA-256 НЕ СОВПАЛ: эталон {expected}, получено {actual}. Файл удалён, установка/сохранение прерваны.");
+            throw new ArchiveIntegrityException($"SHA-256 архива, полученного по HTTP из Sia Store, не совпал с эталоном programs.json. Файл удалён, операция прервана. Ожидалось {expected}, получено {actual}.");
+        }
+        Log.Write($"сеть: HTTP-резерв {url} — эталонный SHA-256 сошёлся: {actual}; файл принят");
+    }
+
+    /// <summary>Сбой до получения HTTP-ответа: TLS alert/рукопожатие, обрыв или отказ транспорта.</summary>
+    private static bool IsTransportFailure(Exception error)
+    {
+        for (Exception? e = error; e is not null; e = e.InnerException)
+        {
+            if (e is AuthenticationException) return true;
+            if (e is HttpRequestException http && http.StatusCode is null) return true;
+            if (e is IOException || e is System.Net.Sockets.SocketException) return true;
+        }
+        return false;
+    }
+
     /// Ошибка именно в сертификате, а не в сети.
     private static bool IsCertificateProblem(Exception error)
     {
@@ -441,7 +615,74 @@ public static class Net
     }
 
     /// <summary>Это сбой защищённого соединения TLS/SSL (включая HandshakeFailure), а не HTTP-ошибка сайта.</summary>
-    public static bool IsTlsFailure(Exception error) => IsCertificateProblem(error);
+    public static bool IsTlsFailure(Exception error) => ClassifyTlsFailure(error) != TlsFailureKind.None;
+
+    /// <summary>Точная категория для окна: отказ цепочки по SslPolicyErrors отдельно от TLS alert/сетевого обрыва.</summary>
+    public static TlsFailureKind ClassifyTlsFailure(Exception error)
+    {
+        var tlsSignal = false;
+        var transport = false;
+        for (Exception? e = error; e is not null; e = e.InnerException)
+        {
+            if (e is AuthenticationException) tlsSignal = true;
+            if (e is IOException || e is System.Net.Sockets.SocketException) transport = true;
+            var msg = e.Message ?? "";
+            if (msg.IndexOf("TLS alert", StringComparison.OrdinalIgnoreCase) >= 0
+                || msg.IndexOf("HandshakeFailure", StringComparison.OrdinalIgnoreCase) >= 0
+                || msg.IndexOf("SSL connection could not be established", StringComparison.OrdinalIgnoreCase) >= 0)
+                tlsSignal = true;
+        }
+        if (!tlsSignal && !transport) return TlsFailureKind.None;
+        var tls = ClientTls.Snapshot();
+        if (tls.Seen && !tls.Accepted) return TlsFailureKind.CertificateChain;
+        return TlsFailureKind.HandshakeOrNetwork;
+    }
+
+    /// <summary>Подробная строка для siaupdater.log: SslPolicyErrors либо HandshakeFailure/обрыв без обвинения сертификата.</summary>
+    public static string TlsDiagnosis(Exception error) => DescribeFailure(error, ClientTls.Snapshot());
+
+    private static string TlsAlertOf(Exception error)
+    {
+        for (Exception? e = error; e is not null; e = e.InnerException)
+        {
+            var msg = e.Message ?? "";
+            if (msg.IndexOf("HandshakeFailure", StringComparison.OrdinalIgnoreCase) >= 0) return "HandshakeFailure";
+            var marker = "TLS alert:";
+            var at = msg.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+            if (at >= 0) return msg.Substring(at + marker.Length).Trim().Trim('\'', '“', '”', ' ');
+        }
+        return "";
+    }
+
+    /// <summary>Лог Get/Download: отличить отказ цепочки (SslPolicyErrors) от TLS alert/сетевого обрыва.</summary>
+    private static string DescribeFailure(Exception error, TlsSnapshot tls)
+    {
+        var tlsSignal = false;
+        for (Exception? e = error; e is not null; e = e.InnerException)
+        {
+            var msg = e.Message ?? "";
+            if (e is AuthenticationException
+                || msg.IndexOf("TLS alert", StringComparison.OrdinalIgnoreCase) >= 0
+                || msg.IndexOf("HandshakeFailure", StringComparison.OrdinalIgnoreCase) >= 0
+                || msg.IndexOf("SSL connection could not be established", StringComparison.OrdinalIgnoreCase) >= 0)
+                tlsSignal = true;
+        }
+        if (!tlsSignal)
+        {
+            for (Exception? e = error; e is not null; e = e.InnerException)
+                if (e is IOException || e is System.Net.Sockets.SocketException)
+                    return "TLS-рукопожатие/сетевое соединение не удалось (" + FaultOf(error) + ") — сертификат не отклонялся";
+            return FaultOf(error);
+        }
+
+        var alert = TlsAlertOf(error);
+        var alertText = alert.Length > 0 ? alert : "TLS alert/обрыв рукопожатия";
+        if (tls.Seen && !tls.Accepted)
+            return $"СЕРТИФИКАТ/ЦЕПОЧКА НЕ ПРИНЯТЫ: SslPolicyErrors={tls.Errors}; CustomRootTrust={tls.ChainFlags}; Subject={tls.Subject}";
+        if (tls.Seen && tls.Accepted)
+            return $"TLS-рукопожатие/соединение не удалось ({alertText}) — сертификат прошёл проверку, отказ не в цепочке сертификата";
+        return $"TLS-рукопожатие/соединение не удалось ({alertText}) — ошибка не в цепочке сертификата (SslPolicyErrors не было)";
+    }
 
     /// Человеческое объяснение, почему адрес не ответил: сеть, ВПН, сертификат или HTTP.
     public static string FaultOf(Exception error)
@@ -459,6 +700,8 @@ public static class Net
                         System.Net.Sockets.SocketError.HostUnreachable => "хост недоступен — нет сети или ВПН",
                         System.Net.Sockets.SocketError.NetworkUnreachable => "нет связи с сетью — ВПН не включён",
                         System.Net.Sockets.SocketError.TimedOut => "нет ответа — сеть или ВПН",
+                        System.Net.Sockets.SocketError.ConnectionReset => "соединение сброшено — сбой сети или TLS-рукопожатия",
+                        System.Net.Sockets.SocketError.ConnectionAborted => "соединение прервано — сбой сети или TLS-рукопожатия",
                         _ => "сеть: " + socket.SocketErrorCode
                     };
 
@@ -466,8 +709,14 @@ public static class Net
                 case TimeoutException:
                     return "нет ответа — сеть или ВПН";
 
+                case IOException:
+                    return "соединение или поток данных оборван — сбой сети либо TLS-рукопожатия";
+
                 case AuthenticationException:
-                    return "сертификат сайта не принят";
+                    var alert = TlsAlertOf(error);
+                    return alert.Length > 0
+                        ? $"TLS-рукопожатие не удалось ({alert}) — ошибка не в цепочке сертификата"
+                        : "не удалось установить защищённое TLS-соединение (цепочка сертификата или рукопожатие)";
 
                 case HttpRequestException http when http.StatusCode is not null:
                     return "ответ HTTP " + (int)http.StatusCode + " " + http.StatusCode;
@@ -476,6 +725,20 @@ public static class Net
 
         return error.Message;
     }
+}
+
+/// <summary>HTTP-архив не доказан эталонным SHA-256: файл уже удалён, операцию продолжать нельзя.</summary>
+public enum TlsFailureKind
+{
+    None,
+    CertificateChain,
+    HandshakeOrNetwork
+}
+
+public sealed class ArchiveIntegrityException : InvalidOperationException
+{
+    public ArchiveIntegrityException(string message) : base(message) { }
+    public ArchiveIntegrityException(string message, Exception inner) : base(message, inner) { }
 }
 
 /// Журнал: пишем всегда рядом с программой, как делала прежняя версия.

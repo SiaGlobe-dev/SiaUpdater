@@ -1851,10 +1851,16 @@ public sealed class MainForm : Form
         {
             Upd.State = "ошибка";
             SetAction("status.error_update");
-            if (Net.IsTlsFailure(ex))
+            if (ex is ArchiveIntegrityException)
             {
-                Log.Write($"обновление не началось: SSL/TLS-сбой источника {sourceName} ({Net.FaultOf(ex)}); файлы программ не изменены; {ex.Message}");
-                SetStatusKey("status.update_failed", L.F("status.tls_failed_update", sourceName));
+                Log.Write("загрузка остановлена проверкой целостности HTTP-резерва: " + ex.Message + "; файлы программ не изменены");
+                SetStatusKey("status.update_failed", ex.Message);
+            }
+            else if (Net.ClassifyTlsFailure(ex) is var tlsKind && tlsKind != TlsFailureKind.None)
+            {
+                var key = tlsKind == TlsFailureKind.CertificateChain ? "status.tls_certificate_failed" : "status.tls_handshake_failed";
+                Log.Write($"обновление не началось: {Net.TlsDiagnosis(ex)}; источник {sourceName}; файлы программ не изменены; {ex.Message}");
+                SetStatusKey("status.update_failed", L.F(key, sourceName));
             }
             else
             {
@@ -1925,7 +1931,7 @@ public sealed class MainForm : Form
                 _progress = Math.Clamp((int)Math.Round((double)p), 0, 100);
                 _fileProgress = _progress; Upd.Progress = _progress; Upd.DownloadProgress = _fileProgress;
                 Invalidate();
-            }));
+            }), expectedSha: archiveSha);
             if (archiveSha.Length > 0)
             {
                 try { Updater.VerifySha(fullPath, archiveSha, archiveUrl); }
@@ -1941,11 +1947,17 @@ public sealed class MainForm : Form
         }
         catch (Exception ex)
         {
-            if (Net.IsTlsFailure(ex))
+            if (ex is ArchiveIntegrityException)
+            {
+                SetStatusKey("status.archive_failed", ex.Message);
+                Log.Write("сохранение архива остановлено проверкой целостности HTTP-резерва: " + ex.Message);
+            }
+            else if (Net.ClassifyTlsFailure(ex) is var tlsKind && tlsKind != TlsFailureKind.None)
             {
                 var sourceName = fromGitHub ? "GitHub" : "Sia Store";
-                SetStatusKey("status.archive_failed", L.F("status.archive_failed_tls", sourceName));
-                Log.Write($"сохранение архива: SSL/TLS-сбой источника {sourceName} ({Net.FaultOf(ex)}); файл не сохранён; {ex.Message}");
+                var key = tlsKind == TlsFailureKind.CertificateChain ? "status.archive_failed_tls_certificate" : "status.archive_failed_tls_handshake";
+                SetStatusKey("status.archive_failed", L.F(key, sourceName));
+                Log.Write($"сохранение архива: {Net.TlsDiagnosis(ex)}; источник {sourceName}; файл не сохранён; {ex.Message}");
             }
             else
             {
@@ -2053,7 +2065,7 @@ public sealed class MainForm : Form
                     _selfProgress = Math.Clamp((int)Math.Round((double)percent), 0, 100);
                     SetSelfState("self.downloading", version, _selfProgress);
                 }),
-                _ => { });
+                _ => { }, expectedSha: offer.Sha);
             if (!installed)
             {
                 _selfProgress = 100;

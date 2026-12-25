@@ -13,10 +13,11 @@ namespace SiaUpdater;
 public static class SelfUpdate
 {
     /// Что нашлось в каталоге: адрес архива (null — ставить нечего) и номер версии.
-    public sealed record Offer(string? Url, string Version);
+    public sealed record Offer(string? Url, string Version, string Sha);
 
     public static string? AvailableVersion { get; internal set; }
     public static string? PendingUrl { get; private set; }
+    public static string? PendingSha { get; private set; }
 
     /// Есть ли в каталоге SiaUpdater новее нашего. Каталог уже прочитан — сеть не нужна.
     public static Offer Find(System.Text.Json.Nodes.JsonObject root, Args a)
@@ -24,23 +25,24 @@ public static class SelfUpdate
         try
         {
             var entry = Catalog.Entry(root, "SiaUpdater");
-            if (entry is null) return new Offer(null, "");
+            if (entry is null) return new Offer(null, "", "");
 
             var release = Catalog.Release(entry);
-            if (release is null) return new Offer(null, "");
+            if (release is null) return new Offer(null, "", "");
 
             Log.Write($"самообновление SiaUpdater: у нас {Upd.Version}, в магазине {release.Version}");
 
-            if (!Catalog.VersionGreater(release.Version, Upd.Version)) return new Offer(null, release.Version);
+            if (!Catalog.VersionGreater(release.Version, Upd.Version)) return new Offer(null, release.Version, release.Sha ?? "");
 
             AvailableVersion = release.Version;
             PendingUrl = Catalog.UrlForProgram(a.Store, "SiaUpdater", release);
-            return new Offer(PendingUrl, release.Version);
+            PendingSha = release.Sha ?? "";
+            return new Offer(PendingUrl, release.Version, PendingSha);
         }
         catch (Exception e)
         {
             Log.Write("самообновление: проверка не удалась — " + e.Message);
-            return new Offer(null, "");
+            return new Offer(null, "", "");
         }
     }
 
@@ -54,7 +56,7 @@ public static class SelfUpdate
         try
         {
             status("Скачивание SiaUpdater…");
-            await Net.DownloadAsync(url, zip, progress, ct, backupUrl);
+            await Net.DownloadAsync(url, zip, progress, ct, backupUrl, expectedSha);
 
             // Для GitHub-архива SHA известен из HTTPS-ответа GitHub Releases.
             // Резервный HTTP-адрес обязан отдать тот же самый файл байт в байт.
