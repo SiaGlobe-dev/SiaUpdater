@@ -250,7 +250,7 @@
     "updateall.count_fmt": "Sia 文件夹：{0} · 需要更新：{1}",
     "updateall.failed_fmt": "完成：已更新 {0}/{1}，错误：{2}",
     "updateall.loading": "正在读取 Sia Store 目录和程序版本…",
-    "updateall.note": "显示所有相邻的 Sia* 文件夹。只更新旧版本：已安装版本低于 Sia Store 中可用的 release。较新或相同的版本不会改动。",
+    "updateall.note": "显示所有相邻的 Sia* 文件夹。只更新旧版本：已安装版本低于可用版本。优先使用 GitHub，然后使用 Sia Store；较新或相同的版本不会改动。",
     "updateall.ready_fmt": "完成：已更新 {0}/{1}",
     "updateall.root_fmt": "Sia 文件夹位于：{0}",
     "updateall.running_fmt": "{0} · 第 {1}/{2} 个 · 完成前请勿关闭窗口",

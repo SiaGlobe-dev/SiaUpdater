@@ -346,6 +346,34 @@ public sealed class UpdateAllForm : Form
                 UpdateRowProgress(row, 0, index + 1, total);
                 try
                 {
+                    // Как и одиночное обновление: GitHub первым, Sia Store — резерв.
+                    // Берём GitHub, только если он не старше версии, уже найденной в Store.
+                    var chosenUrl = row.Url;
+                    var chosenSha = row.Sha;
+                    var backupUrl = "";
+                    var sourceName = "Sia Store";
+                    var chosenFileName = "";
+                    var github = GitHubSource.Resolve("SiaGlobe-dev/" + row.Folder);
+                    if (github.Offer is { } offer
+                        && Catalog.VersionGreater(offer.Version, row.Installed)
+                        && !Catalog.VersionGreater(row.Latest, offer.Version))
+                    {
+                        chosenUrl = offer.Url;
+                        chosenSha = offer.Sha;
+                        chosenFileName = offer.FileName;
+                        backupUrl = row.Url;
+                        sourceName = "GitHub";
+                        row.Latest = offer.Version;
+                        row.Url = offer.Url;
+                        row.Sha = offer.Sha;
+                        _grid.Rows[row.GridRow].Cells[2].Value = offer.Version;
+                        Log.Write($"обновить везде: {row.Folder} — GitHub {offer.Version} выбран первым, Sia Store резерв");
+                    }
+                    else
+                    {
+                        var why = github.Offer is null ? github.Error : "версия GitHub " + github.Offer.Version;
+                        Log.Write($"обновить везде: {row.Folder} — GitHub не выбран ({why}) — источник Sia Store");
+                    }
                     var a = new Args
                     {
                         Id = row.Folder, Name = row.Name, Dir = row.Dir, Exe = row.ExeName,
@@ -353,17 +381,19 @@ public sealed class UpdateAllForm : Form
                         Log = true, NoRun = !_launchAfter, NoSelf = true
                     };
                     Log.Write($"обновить везде: {index + 1}/{total} — {row.Folder}: {row.Installed} → {row.Latest}");
-                    Upd.DownloadSource = "Sia Store";
-                    Upd.DownloadFile = Path.GetFileName(new Uri(row.Url).LocalPath);
-                    Upd.DownloadUrl = row.Url;
-                    Upd.DownloadOrigin = "Sia Store";
-                    await Updater.RunAsync(a, row.Url, row.Sha,
+                    Upd.DownloadSource = sourceName;
+                    Upd.DownloadFile = chosenFileName.Length > 0
+                        ? chosenFileName : Path.GetFileName(new Uri(chosenUrl).LocalPath);
+                    Upd.DownloadUrl = chosenUrl;
+                    Upd.DownloadOrigin = sourceName;
+                    await Updater.RunAsync(a, chosenUrl, chosenSha,
                         (_, _) => { },
                         percent => _progress.Value = Math.Clamp(percent, 0, 100),
                         _ => { },
                         percent => UpdateRowProgress(row, percent, index + 1, total),
                         ct: System.Threading.CancellationToken.None,
-                        expectedVersion: row.Latest);
+                        expectedVersion: row.Latest,
+                        backupUrl: backupUrl);
 
                     var after = ExeInspector.VersionOf(Path.Combine(row.Dir, row.ExeName));
                     if (!VersionGuard.Same(after, row.Latest))

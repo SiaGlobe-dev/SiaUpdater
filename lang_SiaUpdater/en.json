@@ -250,7 +250,7 @@
     "updateall.count_fmt": "Sia folders: {0} · updates needed: {1}",
     "updateall.failed_fmt": "Done: updated {0} of {1}, errors: {2}",
     "updateall.loading": "Reading Sia Store catalog and program versions…",
-    "updateall.note": "Shows all neighboring Sia* folders. Only outdated programs are updated: installed version lower than the release available in Sia Store. Newer and equal versions are left untouched.",
+    "updateall.note": "Shows all neighboring Sia* folders. Only outdated programs are updated: installed version lower than the available one. GitHub is used first, then Sia Store; newer and equal versions are left untouched.",
     "updateall.ready_fmt": "Done: updated {0} of {1}",
     "updateall.root_fmt": "Sia folders in: {0}",
     "updateall.running_fmt": "{0} · {1} of {2} · do not close the window until finished",
