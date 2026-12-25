@@ -89,6 +89,8 @@
     "status.store_missing_github": "Sia Store 中未找到此版本。GitHub 上有此版本——您可以安装或保存压缩包。",
     "status.reinstalled_same": "完成：版本 {0} 已重新安装。程序文件已替换，并已验证启动。",
     "status.update_failed": "更新失败：{0}",
+    "status.tls_failed_update": "无法与来源“{0}”建立 HTTPS 连接。这是本机的 TLS/证书或网络故障。请检查日期和时间、网络/VPN/杀毒软件后重试；也可以选择其他来源。未安装压缩包，程序文件未被修改。",
+    "status.archive_failed_tls": "无法与来源“{0}”建立 HTTPS 连接。请检查日期和时间、网络/VPN/杀毒软件后重试或选择其他来源；文件未保存。",
     "status.error_update": "更新错误",
     "status.success": "完成",
     "status.retry_wait": "此压缩包已在 {0} 尝试过（{1} 分钟前）— 不会循环下载。",

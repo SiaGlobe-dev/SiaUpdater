@@ -440,6 +440,9 @@ public static class Net
         return false;
     }
 
+    /// <summary>Это сбой защищённого соединения TLS/SSL (включая HandshakeFailure), а не HTTP-ошибка сайта.</summary>
+    public static bool IsTlsFailure(Exception error) => IsCertificateProblem(error);
+
     /// Человеческое объяснение, почему адрес не ответил: сеть, ВПН, сертификат или HTTP.
     public static string FaultOf(Exception error)
     {

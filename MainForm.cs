@@ -1850,7 +1850,16 @@ public sealed class MainForm : Form
         catch (Exception ex)
         {
             Upd.State = "ошибка";
-            SetAction("status.error_update"); SetStatusKey("status.update_failed", ex.Message);
+            SetAction("status.error_update");
+            if (Net.IsTlsFailure(ex))
+            {
+                Log.Write($"обновление не началось: SSL/TLS-сбой источника {sourceName} ({Net.FaultOf(ex)}); файлы программ не изменены; {ex.Message}");
+                SetStatusKey("status.update_failed", L.F("status.tls_failed_update", sourceName));
+            }
+            else
+            {
+                SetStatusKey("status.update_failed", ex.Message);
+            }
             _running = false; RestoreAfterRun();
         }
         finally
@@ -1932,8 +1941,17 @@ public sealed class MainForm : Form
         }
         catch (Exception ex)
         {
-            SetStatusKey("status.archive_failed", ex.Message);
-            Log.Write("сохранение архива: ОШИБКА — " + ex.Message);
+            if (Net.IsTlsFailure(ex))
+            {
+                var sourceName = fromGitHub ? "GitHub" : "Sia Store";
+                SetStatusKey("status.archive_failed", L.F("status.archive_failed_tls", sourceName));
+                Log.Write($"сохранение архива: SSL/TLS-сбой источника {sourceName} ({Net.FaultOf(ex)}); файл не сохранён; {ex.Message}");
+            }
+            else
+            {
+                SetStatusKey("status.archive_failed", ex.Message);
+                Log.Write("сохранение архива: ОШИБКА — " + ex.Message);
+            }
             return false;
         }
         finally

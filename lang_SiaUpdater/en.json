@@ -89,6 +89,8 @@
     "status.store_missing_github": "This release was not found in Sia Store. The version is available on GitHub — you can install it or save the archive.",
     "status.reinstalled_same": "Done: version {0} has been reinstalled. Program files were replaced and startup was verified.",
     "status.update_failed": "Update failed: {0}",
+    "status.tls_failed_update": "HTTPS connection to source “{0}” could not be established. This is a TLS/certificate or local network failure. Check the date and time, Internet/VPN/antivirus and retry; you can choose another source. No archive was installed and program files were not changed.",
+    "status.archive_failed_tls": "HTTPS connection to source “{0}” could not be established. Check the date and time, Internet/VPN/antivirus and retry or choose another source; the file was not saved.",
     "status.error_update": "Update error",
     "status.success": "Done",
     "status.retry_wait": "This archive was already tried at {0} ({1} min ago) — I will not download it again in a loop.",
