@@ -29,13 +29,26 @@ internal static class ResourceBootstrap
         {
             var root = AppContext.BaseDirectory;
             var asm = Assembly.GetExecutingAssembly();
+            // Встроенные языковые файлы принадлежат exe: после выпуска новой версии
+            // их нужно обновить, иначе в папке старой программы останутся старые
+            // переводы без новых ключей (кнопка покажет buttons.update_all).
+            // Пользовательские темы не перезаписываем; служебные ru/en/zh обновляем
+            // один раз на версию по отметке .embedded-version.
+            var langDir = Path.Combine(root, "lang_SiaUpdater");
+            var stampPath = Path.Combine(langDir, ".embedded-version");
+            var oldStamp = "";
+            try { if (File.Exists(stampPath)) oldStamp = File.ReadAllText(stampPath, Encoding.UTF8).Trim(); } catch { }
+            var version = Upd.Version;
+            var refreshLang = !oldStamp.Equals(version, StringComparison.Ordinal);
+            var wroteLang = false;
             foreach (var pair in Files)
             {
                 var folder = pair[0];
                 var file = pair[1];
                 var dir = Path.Combine(root, folder);
                 var path = Path.Combine(dir, file);
-                if (File.Exists(path)) continue;
+                var isLang = folder == "lang_SiaUpdater";
+                if (File.Exists(path) && !(isLang && refreshLang)) continue;
                 var name = "SiaUpdater.Embedded." + folder + "." + file;
                 using var stream = asm.GetManifestResourceStream(name);
                 if (stream is null)
@@ -44,11 +57,21 @@ internal static class ResourceBootstrap
                     continue;
                 }
                 Directory.CreateDirectory(dir);
-                using (var output = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
+                // Пишем во временный файл и заменяем: оборванный запуск не оставит
+                // полузаписанный словарь. Для языков это обновление, темы — только досоздание.
+                var temp = path + ".sia-new";
+                using (var output = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
                 {
                     stream.CopyTo(output);
                 }
-                Log.Write("восстановлен встроенный ресурс: " + folder + "/" + file);
+                File.Move(temp, path, true);
+                if (isLang) wroteLang = true;
+                Log.Write((File.Exists(path) ? "обновлён или восстановлен встроенный ресурс: " : "восстановлен встроенный ресурс: ") + folder + "/" + file);
+            }
+            if (refreshLang && (wroteLang || Directory.Exists(langDir)))
+            {
+                Directory.CreateDirectory(langDir);
+                File.WriteAllText(stampPath, version, new UTF8Encoding(false));
             }
         }
         catch (Exception ex)

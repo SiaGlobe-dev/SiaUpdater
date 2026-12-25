@@ -2,6 +2,8 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
 using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
@@ -43,8 +45,12 @@ public sealed class UpdateAllForm : Form
     private readonly Label _progressText = new();
     private readonly ProgressBar _progress = new();
     private readonly ThemedButton _btnAll = new();
-    private readonly ThemedButton _btnClose = new();
+    private readonly ThemedButton _btnMin = new() { Kind = ButtonKind.Ghost, IconKind = "min" };
+    private readonly ThemedButton _btnMax = new() { Kind = ButtonKind.Ghost, IconKind = "max" };
+    private readonly ThemedButton _btnClose = new() { Kind = ButtonKind.Ghost, IconKind = "close" };
     private readonly Panel _footer = new();
+    private readonly Font _fontHeader = UiKit.UiFont(14f, FontStyle.Bold);
+    private const float HeaderH = 56f;
     private JsonObject? _catalog;
     private bool _busy;
     private bool _scanned;
@@ -59,12 +65,16 @@ public sealed class UpdateAllForm : Form
         Font = UiKit.UiFont(10.5f);
         Text = L.T("updateall.title");
         StartPosition = FormStartPosition.CenterParent;
-        FormBorderStyle = FormBorderStyle.Sizable;
-        MinimizeBox = true;
-        MaximizeBox = true;
+        // Стандарт SiaGlobe: собственная шапка и панель, без системной рамки старого образца.
+        FormBorderStyle = FormBorderStyle.None;
+        AutoScaleMode = AutoScaleMode.None;
+        DoubleBuffered = true;
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        MinimizeBox = false;
+        MaximizeBox = false;
         ShowInTaskbar = false;
         ClientSize = new Size(1080, 680);
-        MinimumSize = new Size(860, 500);
+        MinimumSize = new Size(860, 520);
         KeyPreview = true;
 
         _heading.Text = L.F("updateall.root_fmt", _root);
@@ -107,10 +117,15 @@ public sealed class UpdateAllForm : Form
         _progressText.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
         _progressText.AutoEllipsis = true;
 
-        _btnClose.Kind = ButtonKind.Secondary;
-        _btnClose.Label = L.T("updateall.close");
-        _btnClose.Font = UiKit.UiFont(10.5f, FontStyle.Bold);
-        _btnClose.Size = new Size(132, 42);
+        foreach (var system in new[] { _btnMin, _btnMax, _btnClose })
+        {
+            system.Font = UiKit.UiFont(12f);
+            system.Size = new Size(36, 32);
+            system.Anchor = AnchorStyles.None;
+            system.RefreshLook();
+        }
+        _btnMin.Click += (_, _) => WindowState = FormWindowState.Minimized;
+        _btnMax.Click += (_, _) => ToggleMaximize();
         _btnClose.Click += (_, _) => Close();
 
         _btnAll.Kind = ButtonKind.Primary;
@@ -120,29 +135,34 @@ public sealed class UpdateAllForm : Form
         _btnAll.Enabled = false;
         _btnAll.Click += async (_, _) => await RunOutdatedAsync();
 
-        // Нижняя панель действий — как в стандартных формах: кнопки живут внутри
-        // отдельной панели, а не плавают поверх содержимого у нижнего края окна.
+        // Панель действий стандартной формы: одна основная кнопка «Обновить»;
+        // закрытие — крестиком в собственной шапке, как в форме настроек.
         _footer.Name = "ActionsPanel";
-        _footer.BackColor = t.Col("panel_alt", Color.WhiteSmoke);
+        _footer.BackColor = t.Col("header", Color.WhiteSmoke);
         _footer.Paint += (_, e) =>
         {
             using var line = new Pen(t.Col("line", Color.Gainsboro), 1f);
             e.Graphics.DrawLine(line, 0, 0, _footer.Width, 0);
         };
-        _footer.Controls.Add(_btnClose);
         _footer.Controls.Add(_btnAll);
-        _btnClose.RefreshLook();
         _btnAll.RefreshLook();
 
         // Содержимое и панель раскладываются от фактического размера клиентской
         // области после масштабирования DPI — поэтому кнопки не подрезаются.
         foreach (Control c in new Control[] { _heading, _note, _grid, _summary, _progress, _progressText, _footer })
             c.Anchor = AnchorStyles.None;
-        Controls.AddRange(new Control[] { _heading, _note, _grid, _summary, _progress, _progressText, _footer });
+        Controls.AddRange(new Control[] { _heading, _note, _grid, _summary, _progress, _progressText, _footer, _btnMin, _btnMax, _btnClose });
         LayoutContent();
-        Resize += (_, _) => LayoutContent();
+        Resize += (_, _) => { if (WindowState != FormWindowState.Minimized) { LayoutContent(); Invalidate(); } };
         Load += (_, _) => LayoutContent();
         Shown += async (_, _) => await ScanAsync();
+        MouseDown += (_, e) =>
+        {
+            if (e.Button != MouseButtons.Left || e.Y > HeaderH || _btnMin.Bounds.Contains(e.Location)
+                || _btnMax.Bounds.Contains(e.Location) || _btnClose.Bounds.Contains(e.Location)) return;
+            if (e.Clicks >= 2) ToggleMaximize();
+            else DragHeader();
+        };
         KeyDown += (_, e) =>
         {
             if (e.KeyCode == Keys.Escape && !_busy) Close();
@@ -153,20 +173,75 @@ public sealed class UpdateAllForm : Form
         };
     }
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool ReleaseCapture();
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    private void DragHeader()
+    {
+        ReleaseCapture();
+        SendMessage(Handle, 0xA1, (IntPtr)0x2, IntPtr.Zero);
+    }
+
+    private void ToggleMaximize()
+    {
+        WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        var t = ThemeManager.Current;
+        using (var bg = new SolidBrush(t.Col("bg", Color.WhiteSmoke))) g.FillRectangle(bg, ClientRectangle);
+        using (var hb = new SolidBrush(t.Col("header", Color.White))) g.FillRectangle(hb, 0, 0, ClientSize.Width, HeaderH);
+        using (var line = new Pen(t.Col("line", Color.Gray), 1f)) g.DrawLine(line, 0, HeaderH - 1f, ClientSize.Width, HeaderH - 1f);
+
+        // Та же шапка, что у SiaUpdater SettingsForm и эталона SiaBlank:
+        // логотип слева, название, системные кнопки справа.
+        var icon = new RectangleF(16f, (HeaderH - 28f) / 2f, 28f, 28f);
+        var radius = Math.Min(t.ButtonRadius, (int)(icon.Width / 3f));
+        UiKit.FillRound(g, icon, radius, t.Col("accent_soft", Color.WhiteSmoke));
+        UiKit.StrokeRound(g, icon, radius, t.Col("line", Color.Gray), 1f);
+        var logo = MainForm.LogoImage;
+        if (logo is not null)
+        {
+            using var clip = UiKit.RoundPath(RectangleF.Inflate(icon, -2f, -2f), Math.Max(0, radius - 2f));
+            var oldClip = g.Clip;
+            g.SetClip(clip, CombineMode.Intersect);
+            var oldMode = g.InterpolationMode;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.DrawImage(logo, Rectangle.Round(RectangleF.Inflate(icon, -1f, -1f)));
+            g.InterpolationMode = oldMode;
+            g.Clip = oldClip;
+        }
+        UiKit.Text(g, Text, _fontHeader, new Rectangle(54, 0, Math.Max(80, ClientSize.Width - 200), (int)HeaderH),
+            t.Col("header_text", Color.Black), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+    }
+
     private void LayoutContent()
     {
         var w = ClientSize.Width;
         var h = ClientSize.Height;
         if (w < 200 || h < 200) return;
         const int side = 20;
-        _heading.SetBounds(side, 14, Math.Max(100, w - side * 2), Math.Max(27, _heading.Font.Height + 4));
+        const int systemGap = 8, systemW = 36, systemH = 32, systemRight = 8;
+        var systemY = (int)((HeaderH - systemH) / 2f);
+        var sx = w - systemRight - systemW;
+        _btnClose.SetBounds(sx, systemY, systemW, systemH); sx -= systemW + systemGap;
+        _btnMax.SetBounds(sx, systemY, systemW, systemH); sx -= systemW + systemGap;
+        _btnMin.SetBounds(sx, systemY, systemW, systemH);
+
+        var contentTop = (int)HeaderH + 14;
+        _heading.SetBounds(side, contentTop, Math.Max(100, w - side * 2), Math.Max(27, _heading.Font.Height + 4));
         _note.SetBounds(side, _heading.Bottom + 2, Math.Max(100, w - side * 2), Math.Max(24, _note.Font.Height + 4));
 
         var footerH = Math.Max(68, _btnAll.Height + 24);
         _footer.SetBounds(0, h - footerH, w, footerH);
         var btnY = Math.Max(6, (footerH - _btnAll.Height) / 2);
-        _btnClose.SetBounds(Math.Max(side, w - side - _btnClose.Width), btnY, _btnClose.Width, _btnClose.Height);
-        _btnAll.SetBounds(Math.Max(side, _btnClose.Left - 12 - _btnAll.Width), btnY, _btnAll.Width, _btnAll.Height);
+        _btnAll.SetBounds(Math.Max(side, w - side - _btnAll.Width), btnY, _btnAll.Width, _btnAll.Height);
 
         var summaryH = Math.Max(24, _summary.Font.Height + 4);
         var progressTextH = Math.Max(22, _progressText.Font.Height + 4);
@@ -345,6 +420,9 @@ public sealed class UpdateAllForm : Form
         row.GridRow = _grid.Rows.Add(row.Folder, row.Installed.Length > 0 ? row.Installed : "—", row.Latest, "");
         _grid.Rows[row.GridRow].Tag = row;
         _grid.Rows[row.GridRow].Cells[0].ToolTipText = row.Name + Environment.NewLine + row.Dir;
+        if (row.ExeName.Length > 0)
+            _grid.Rows[row.GridRow].Cells[1].ToolTipText = row.ExeName + Environment.NewLine
+                + Path.Combine(row.Dir, row.ExeName) + Environment.NewLine + "ProductVersion именно этого exe";
         _rows.Add(row);
         SetState(row, key, tone);
     }
