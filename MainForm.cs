@@ -41,6 +41,7 @@ public sealed class MainForm : Form
     private readonly ThemedButton _btnSave = new();
     private readonly ThemedButton _btnDotnet = new();
     private readonly ThemedButton _btnCloseWindow = new();
+    private readonly ThemedButton _btnUpdateAll = new();
     private readonly ThemedSlider _slider = new() { Minimum = 1, Maximum = 1000, Step = 1 };
     private readonly ThemedButton _btnCheckSpace = new();
     private readonly ThemedButton _btnFixAll = new();
@@ -55,6 +56,7 @@ public sealed class MainForm : Form
     private bool _running;
     private bool _fixing;
     private bool _selfOnly;
+    private bool _massUpdateOpen;
     private bool _resolving;
     private bool _hideSensitive = true;
     private bool _faultStatus;
@@ -229,6 +231,10 @@ public sealed class MainForm : Form
         _btnSave.Kind = ButtonKind.Secondary;
         _btnDotnet.Kind = ButtonKind.Secondary;
         _btnCloseWindow.Kind = ButtonKind.Secondary;
+        _btnUpdateAll.Kind = ButtonKind.Primary;
+        _btnUpdateAll.Visible = false;
+        _btnUpdateAll.Enabled = false;
+        _btnUpdateAll.Click += (_, _) => OpenUpdateAll();
         _btnUpdate.Click += async (_, _) => await StartPrimaryAsync();
         _btnGitHub.Click += async (_, _) => await StartAsync(fromGitHub: true);
         _btnCancel.Click += (_, _) => CancelCurrentRun();
@@ -256,7 +262,7 @@ public sealed class MainForm : Form
         foreach (Control c in new Control[] { _btnRu, _btnEn, _btnZh })
             Controls.Add(c);
         foreach (var b in _themeButtons.Values) Controls.Add(b);
-        foreach (Control c in new Control[] { _btnEye, _btnGear, _btnMin, _btnMax, _btnClose, _btnFixAll, _btnGitHub, _btnUpdate, _btnCancel, _btnSave, _btnDotnet, _btnCloseWindow, _btnCheckSpace, _btnKey, _slider })
+        foreach (Control c in new Control[] { _btnEye, _btnGear, _btnMin, _btnMax, _btnClose, _btnFixAll, _btnGitHub, _btnUpdate, _btnCancel, _btnSave, _btnDotnet, _btnCloseWindow, _btnUpdateAll, _btnCheckSpace, _btnKey, _slider })
             Controls.Add(c);
         Controls.Add(_keyBox);
     }
@@ -315,6 +321,7 @@ public sealed class MainForm : Form
         _btnSave.Font = buttonFont; _btnSave.Label = L.T("buttons.save"); _btnSave.RefreshLook();
         _btnDotnet.Font = buttonFont; _btnDotnet.Label = L.T("buttons.dotnet"); _btnDotnet.RefreshLook();
         _btnCloseWindow.Font = buttonFont; _btnCloseWindow.Label = L.T("buttons.close"); _btnCloseWindow.RefreshLook();
+        _btnUpdateAll.Font = buttonFont; _btnUpdateAll.Label = L.T("buttons.update_all"); _btnUpdateAll.RefreshLook();
         _slider.RefreshLook();
         _btnCheckSpace.Font = buttonFont; _btnCheckSpace.Label = L.T("disk.check"); _btnCheckSpace.RefreshLook();
         _btnFixAll.Font = buttonFont; _btnFixAll.Label = L.T("buttons.fix_all"); _btnFixAll.RefreshLook();
@@ -326,6 +333,7 @@ public sealed class MainForm : Form
         _tip.SetToolTip(_btnEye, _hideSensitive ? L.T("header.mask_show") : L.T("header.mask_hide"));
         _tip.SetToolTip(_btnGear, L.T("header.settings"));
         _tip.SetToolTip(_btnFixAll, L.T("buttons.fix_all_tip"));
+        _tip.SetToolTip(_btnUpdateAll, L.T("updateall.tip"));
         _tip.SetToolTip(_btnMin, L.T("win.minimize"));
         _tip.SetToolTip(_btnMax, L.T("win.maximize"));
         _tip.SetToolTip(_btnClose, L.T("win.close"));
@@ -428,6 +436,8 @@ public sealed class MainForm : Form
         _rSelfBar = new RectangleF(_leftTop.X + pad, _leftTop.Y + 86f * k, _leftTop.Width - pad * 2, 14f * k);
         _rSelfState = new RectangleF(_leftTop.X + pad, _leftTop.Y + 114f * k, _leftTop.Width - pad * 2, Math.Max(36f * k, _leftTop.Height - 114f * k - 62f * k));
         _rSelfCaption = new RectangleF(_leftTop.X + pad, _leftTop.Bottom - 54f * k, _leftTop.Width - pad * 2, 44f * k);
+        _btnUpdateAll.Bounds = Rectangle.Round(new RectangleF(_rSelfState.X, _rSelfState.Y + 40f * k,
+            Math.Min(_rSelfState.Width, 260f * k), 40f * k));
 
         var dPad = 18f * k;
         var dInnerX = _leftDisk.X + dPad;
@@ -909,6 +919,37 @@ public sealed class MainForm : Form
     private void SetSelfState(string key, params object?[] args)
     {
         _selfStateKey = key; _selfStateArgs = args; Invalidate();
+        var canUpdateAll = _selfOnly && key == "self.latest" && !_massUpdateOpen;
+        _btnUpdateAll.Visible = canUpdateAll;
+        _btnUpdateAll.Enabled = canUpdateAll;
+        if (canUpdateAll) _btnUpdateAll.BringToFront();
+    }
+
+    /// <summary>Кнопка под «Установлена последняя версия»: открыть форму соседних папок Sia*.</summary>
+    private void OpenUpdateAll()
+    {
+        if (!_selfOnly || _selfStateKey != "self.latest" || _massUpdateOpen) return;
+        var own = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var root = Path.GetDirectoryName(own) ?? own;
+        _massUpdateOpen = true;
+        _btnUpdateAll.Enabled = false;
+        Log.Write("обновить везде: открываю форму, папка поиска '" + root + "'");
+        try
+        {
+            using var form = new UpdateAllForm(root);
+            form.ShowDialog(this);
+        }
+        catch (Exception e)
+        {
+            Log.Write("обновить везде: форма не открылась — " + e);
+            MessageBox.Show(this, L.F("updateall.scan_failed", e.Message), Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally
+        {
+            _massUpdateOpen = false;
+            SetSelfState(_selfStateKey, _selfStateArgs);
+            Invalidate();
+        }
     }
 
     private void SetStep(int index, int state)
