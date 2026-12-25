@@ -1840,7 +1840,16 @@ public sealed class MainForm : Form
 
     private async Task RunSelfUpdateAsync()
     {
-        if (Upd.A.NoSelf) { SetSelfState("self.disabled", Upd.Version); return; }
+        if (Upd.A.NoSelf)
+        {
+            // Самообновление уже произошло и перезапустило новую версию с --no-self.
+            // Повторно в сеть не ходим, но показываем нормальное итоговое состояние:
+            // заполненный прогресс, «Установлена последняя версия» и доступную кнопку.
+            _selfProgress = 100;
+            SetSelfState("self.latest", Upd.Version);
+            Log.Write($"самообновление: проверка пропущена (--no-self), установлена актуальная версия {Upd.Version}");
+            return;
+        }
 
         // 1. Самообновление тоже идёт с GitHub. Если там статуса нет,
         // GitHub недоступен или архив не установился — переходим к нашему Store.
