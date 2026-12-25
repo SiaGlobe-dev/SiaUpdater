@@ -11,6 +11,7 @@ temp/
 *.old.exe
 Directory.Build.props
 config.json
+lang_SiaUpdater/.embedded-version
 
 # Готовые архивы и exe лежат в GitHub Releases и Sia Store, не в исходниках.
 *.zip

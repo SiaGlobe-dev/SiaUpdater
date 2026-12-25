@@ -3,11 +3,15 @@
   "id": "SiaUpdater",
   "lang": "en",
   "title": "SiaUpdater — update window for SiaGlobe programs",
-  "summary": "A single update window for SiaGlobe ecosystem applications: downloads the archive from the store, unpacks it, replaces files and launches the new version; the left column handles SiaUpdater self-update and the free disk space threshold.",
+  "summary": "A single update window for SiaGlobe programs. The user decides whether to install an update, reinstall the current version or only save the ZIP from the Store or GitHub. The left column handles SiaUpdater self-update and the free disk space threshold.",
   "description": [
     {
       "title": "What it is",
       "text": "SiaUpdater is a Windows desktop utility that updates Sia ecosystem applications: it checks the store, downloads and unpacks the archive, replaces files and starts the new version. In manual mode the All at once button in the header helps to pick a folder, walk it recursively and fix file integrity labels."
+    },
+    {
+      "title": "The user decides",
+      "text": "SiaUpdater 0.1.231 checks Sia Store and GitHub at the same time and shows the version found in each source’s card, even when it equals the installed one. Install from Store and Install from GitHub are active whenever their source has the release; Save from Store and Save from GitHub only download the ZIP to a chosen folder and verify SHA-256 without installing anything. The current version can be reinstalled: confirmation is neutral and success is reported as ‘Done: version … has been reinstalled’. One unavailable source does not block the other, and automatic mode installs only a strictly newer version."
     },
     {
       "title": "Free space threshold",
@@ -22,6 +26,10 @@
     {
       "title": "Single-window update",
       "text": "Download, unpack, file replacement and program launch stages are shown in one window with progress and clear statuses."
+    },
+    {
+      "title": "Two archive-saving actions",
+      "text": "The ZIP from Sia Store or GitHub is saved to the chosen folder by its own button. SHA-256 is verified before success is reported, and program files are not changed."
     },
     {
       "title": "1–1000 GB threshold",

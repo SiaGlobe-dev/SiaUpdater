@@ -38,7 +38,8 @@ public sealed class MainForm : Form
     private readonly ThemedButton _btnUpdate = new();
     private readonly ThemedButton _btnGitHub = new();
     private readonly ThemedButton _btnCancel = new();
-    private readonly ThemedButton _btnSave = new();
+    private readonly ThemedButton _btnSaveStore = new();
+    private readonly ThemedButton _btnSaveGitHub = new();
     private readonly ThemedButton _btnDotnet = new();
     private readonly ThemedButton _btnCloseWindow = new();
     private readonly ThemedButton _btnUpdateAll = new();
@@ -55,6 +56,7 @@ public sealed class MainForm : Form
 
     private bool _running;
     private bool _fixing;
+    private bool _savingArchive;
     private bool _selfOnly;
     private bool _massUpdateOpen;
     private bool _resolving;
@@ -62,11 +64,12 @@ public sealed class MainForm : Form
     private bool _faultStatus;
     private bool _spaceFault;
     private bool _planFault;
-    private bool _githubSelected;
     private bool _sourceChosenByUser;
     private bool _mismatchAlertShown;
     private bool _mismatchAlertPending;
     private bool _githubLookupDone;
+    private bool _storeLookupDone;
+    private bool _storeNewer;
     private float _progressAnchorY;
     private CancellationTokenSource? _runCts;
     private int _selfProgress;
@@ -137,8 +140,7 @@ public sealed class MainForm : Form
             _statusKey = "upd.done";
             _planKey = "";
             _planRaw = "";
-            _btnUpdate.Enabled = false;
-            _btnSave.Enabled = false;
+            RefreshActionButtons();
         }
 
         ApplyDisplaySettings(initial: true);
@@ -226,9 +228,13 @@ public sealed class MainForm : Form
         _btnUpdate.Kind = ButtonKind.Alternative;
         _btnGitHub.Visible = true;
         _btnGitHub.Enabled = false;
+        _btnUpdate.Enabled = false;
         _btnCancel.Kind = ButtonKind.Secondary;
         _btnCancel.Enabled = false;
-        _btnSave.Kind = ButtonKind.Secondary;
+        _btnSaveStore.Kind = ButtonKind.Secondary;
+        _btnSaveGitHub.Kind = ButtonKind.Secondary;
+        _btnSaveStore.Enabled = false;
+        _btnSaveGitHub.Enabled = false;
         _btnDotnet.Kind = ButtonKind.Secondary;
         _btnCloseWindow.Kind = ButtonKind.Secondary;
         _btnUpdateAll.Kind = ButtonKind.Primary;
@@ -236,10 +242,11 @@ public sealed class MainForm : Form
         _btnUpdateAll.Visible = true;
         _btnUpdateAll.Enabled = false;
         _btnUpdateAll.Click += (_, _) => OpenUpdateAll();
-        _btnUpdate.Click += async (_, _) => await StartPrimaryAsync();
+        _btnUpdate.Click += async (_, _) => await StartAsync(fromGitHub: false);
         _btnGitHub.Click += async (_, _) => await StartAsync(fromGitHub: true);
         _btnCancel.Click += (_, _) => CancelCurrentRun();
-        _btnSave.Click += async (_, _) => await SaveArchiveAsync();
+        _btnSaveStore.Click += async (_, _) => await SaveArchiveAsync(fromGitHub: false);
+        _btnSaveGitHub.Click += async (_, _) => await SaveArchiveAsync(fromGitHub: true);
         _btnDotnet.Click += async (_, _) => await InstallDotnetAsync();
         _btnCloseWindow.Click += (_, _) => CloseAction();
 
@@ -263,7 +270,7 @@ public sealed class MainForm : Form
         foreach (Control c in new Control[] { _btnRu, _btnEn, _btnZh })
             Controls.Add(c);
         foreach (var b in _themeButtons.Values) Controls.Add(b);
-        foreach (Control c in new Control[] { _btnEye, _btnGear, _btnMin, _btnMax, _btnClose, _btnFixAll, _btnGitHub, _btnUpdate, _btnCancel, _btnSave, _btnDotnet, _btnCloseWindow, _btnUpdateAll, _btnCheckSpace, _btnKey, _slider })
+        foreach (Control c in new Control[] { _btnEye, _btnGear, _btnMin, _btnMax, _btnClose, _btnFixAll, _btnGitHub, _btnUpdate, _btnCancel, _btnSaveStore, _btnSaveGitHub, _btnDotnet, _btnCloseWindow, _btnUpdateAll, _btnCheckSpace, _btnKey, _slider })
             Controls.Add(c);
         Controls.Add(_keyBox);
     }
@@ -319,7 +326,8 @@ public sealed class MainForm : Form
         _btnUpdate.Font = primaryFont; _btnUpdate.Label = L.T("buttons.update"); _btnUpdate.RefreshLook();
         _btnGitHub.Font = primaryFont; _btnGitHub.Label = L.T("buttons.github"); _btnGitHub.RefreshLook();
         _btnCancel.Font = buttonFont; _btnCancel.Label = L.T("buttons.cancel"); _btnCancel.RefreshLook();
-        _btnSave.Font = buttonFont; _btnSave.Label = L.T("buttons.save"); _btnSave.RefreshLook();
+        _btnSaveStore.Font = buttonFont; _btnSaveStore.Label = L.T("buttons.save_store"); _btnSaveStore.RefreshLook();
+        _btnSaveGitHub.Font = buttonFont; _btnSaveGitHub.Label = L.T("buttons.save_github"); _btnSaveGitHub.RefreshLook();
         _btnDotnet.Font = buttonFont; _btnDotnet.Label = L.T("buttons.dotnet"); _btnDotnet.RefreshLook();
         _btnCloseWindow.Font = buttonFont; _btnCloseWindow.Label = L.T("buttons.close"); _btnCloseWindow.RefreshLook();
         _btnUpdateAll.Font = UiKit.UiFont(Math.Max(9f, fs), FontStyle.Bold); _btnUpdateAll.Label = L.T("buttons.update_all"); _btnUpdateAll.RefreshLook();
@@ -341,6 +349,9 @@ public sealed class MainForm : Form
         _tip.SetToolTip(_keyBox, L.T("key.label"));
         UpdateGitHubTip();
         _tip.SetToolTip(_btnCancel, L.T("buttons.cancel_tip"));
+        _tip.SetToolTip(_btnUpdate, L.T("buttons.update_tip"));
+        _tip.SetToolTip(_btnSaveStore, L.T("buttons.save_store_tip"));
+        _tip.SetToolTip(_btnSaveGitHub, L.T("buttons.save_github_tip"));
     }
 
     private void UpdateGitHubTip()
@@ -484,14 +495,22 @@ public sealed class MainForm : Form
         _btnGitHub.Bounds = Rectangle.Round(new RectangleF(contentX, primaryY, wG, primaryH));
         _btnUpdate.Bounds = Rectangle.Round(new RectangleF(contentX + wG + bgap, primaryY, wU, primaryH));
         _btnCancel.Bounds = Rectangle.Round(new RectangleF(contentX + wG + wU + bgap * 2f, primaryY, wStop, primaryH));
-        var secGap = 10f * k;
-        var secAvail = Math.Max(200f, contentW - secGap * 2);
-        var wS = secAvail * 0.365f;
-        var wD = secAvail * 0.351f;
-        var wC = secAvail - wS - wD;
-        _btnSave.Bounds = Rectangle.Round(new RectangleF(contentX, secondaryY, wS, secondaryH));
-        _btnDotnet.Bounds = Rectangle.Round(new RectangleF(contentX + wS + secGap, secondaryY, wD, secondaryH));
-        _btnCloseWindow.Bounds = Rectangle.Round(new RectangleF(contentX + wS + wD + secGap * 2, secondaryY, wC, secondaryH));
+        // Два отдельных сохранения (магазин и GitHub) живут в одной строке с .NET и «Закрыть».
+        // Ширина считается от реальных подписей: ни одна команда не прячется и не обрезается.
+        var secGap = 8f * k;
+        var secAvail = Math.Max(240f, contentW - secGap * 3f);
+        var secButtons = new[] { _btnSaveStore, _btnSaveGitHub, _btnDotnet, _btnCloseWindow };
+        var secWanted = secButtons.Select(b =>
+            Math.Max(70f * k, TextRenderer.MeasureText(b.Label, b.Font, Size.Empty, TextFormatFlags.NoPadding).Width + 24f * k)).ToArray();
+        var secSum = secWanted.Sum();
+        var secExtra = Math.Max(0f, secAvail - secSum);
+        var secX = contentX;
+        for (var i = 0; i < secButtons.Length; i++)
+        {
+            var wanted = secSum > secAvail ? secAvail * secWanted[i] / secSum : secWanted[i] + secExtra / secButtons.Length;
+            secButtons[i].Bounds = Rectangle.Round(new RectangleF(secX, secondaryY, Math.Max(1f, wanted), secondaryH));
+            secX += wanted + secGap;
+        }
         _progressAnchorY = secondaryY;
     }
 
@@ -735,11 +754,16 @@ public sealed class MainForm : Form
         UiKit.Text(g, L.T("upd.current"), small, new Rectangle((int)(leftChip.X + 12f * k), (int)(leftChip.Y + 6f * k), (int)(chipW - 24f * k), (int)(20f * k)), muted);
         UiKit.Text(g, TargetVersion(), UiKit.MonoFont(fs + 1f, FontStyle.Bold), new Rectangle((int)(leftChip.X + 12f * k), (int)(leftChip.Y + 24f * k), (int)(chipW - 24f * k), (int)(26f * k)), ink);
         UiKit.Text(g, L.T("upd.github"), small, new Rectangle((int)(githubChip.X + 12f * k), (int)(githubChip.Y + 6f * k), (int)(chipW - 24f * k), (int)(20f * k)), muted);
-        var githubChipValue = string.IsNullOrWhiteSpace(githubVersion) ? L.T("upd.none") : githubVersion;
+        // «—» больше не используется: пока источник проверяется, так и пишем;
+        // если он действительно не ответил/в нём нет релиза — «недоступно».
+        // Найденная версия показывается всегда, даже если она равна установленной.
+        var githubChipValue = string.IsNullOrWhiteSpace(githubVersion)
+            ? L.T(_githubLookupDone ? "upd.unavailable" : "upd.checking") : githubVersion;
         var githubChipColor = string.IsNullOrWhiteSpace(githubVersion) ? muted : t.Col("blue", Color.SteelBlue);
         UiKit.Text(g, githubChipValue, UiKit.MonoFont(fs + 1f, FontStyle.Bold), new Rectangle((int)(githubChip.X + 12f * k), (int)(githubChip.Y + 24f * k), (int)(chipW - 24f * k), (int)(26f * k)), githubChipColor);
         UiKit.Text(g, L.T("upd.available"), small, new Rectangle((int)(rightChip.X + 12f * k), (int)(rightChip.Y + 6f * k), (int)(chipW - 24f * k), (int)(20f * k)), muted);
-        var avail = string.IsNullOrWhiteSpace(_availableVersion) ? L.T("upd.none") : _availableVersion;
+        var avail = string.IsNullOrWhiteSpace(storeVersion)
+            ? L.T(_storeLookupDone ? "upd.unavailable" : "upd.checking") : storeVersion;
         UiKit.Text(g, avail, UiKit.MonoFont(fs + 1f, FontStyle.Bold), new Rectangle((int)(rightChip.X + 12f * k), (int)(rightChip.Y + 24f * k), (int)(chipW - 24f * k), (int)(26f * k)), accent);
 
         UiKit.Text(g, L.T("key.label"), UiKit.UiFont(Math.Max(8.2f, fs - 1.4f)), new Rectangle((int)x, (int)(_rightCard.Y + 186f * k), (int)w, (int)(22f * k)), muted);
@@ -1157,35 +1181,31 @@ public sealed class MainForm : Form
         _resolving = true;
         try
         {
-            // GitHub — главный источник. Если его релиз новее установленного,
-            // не ждём магазин: сразу показываем GitHub и (при автозапуске) качаем его.
-            if (Upd.UpdateUrl is null && GitHubIsPreferred())
-            {
-                var github = Upd.GitHubOffer!;
-                SelectGitHubForDisplay(github);
-                _availableVersion = github.Version; _availableBuilt = "";
-                SetStatusKey("");
-                if (Upd.A.Auto) await AutoStartAsync();
-                return;
-            }
-            if (ShowReady())
-            {
-                QueueSourceMismatchAlert();
-                if (Upd.UpdateUrl is not null && Upd.A.Auto) await AutoStartAsync();
-                return;
-            }
+            // Всегда проверяем оба источника. Даже если GitHub уже предложил более новый
+            // релиз, магазин нужен для честных кубиков версий, выбора пользователя и
+            // независимой кнопки сохранения из Sia Store.
+            ClearStoreOffer(lookupDone: false);
+            RefreshActionButtons();
             SetStatusKey("status.checking_store");
             Upd.State = "проверка магазина";
             var check = await Store.LoadAsync(Upd.A.Store, force);
             Upd.StoreOk = check.Ok; Upd.StoreProblem = check.Problem; Upd.CheckMs = check.Ms;
-            if (!check.Ok) { ShowNoAccess(check.Problem); return; }
+            if (!check.Ok)
+            {
+                ShowNoAccess(check.Problem);
+                if (Upd.A.Auto && HasIncomingUpdate()) await AutoStartAsync();
+                return;
+            }
             ShowCatalog(check.Root!);
-            if (Upd.UpdateUrl is not null && Upd.A.Auto) await AutoStartAsync();
+            if (Upd.A.Auto && HasIncomingUpdate()) await AutoStartAsync();
         }
         catch (Exception e)
         {
             Log.Write("проверка магазина: СБОЙ — " + e);
-            ShowNoAccess(L.F("status.update_failed", e.Message));
+            Upd.StoreOk = false;
+            Upd.StoreProblem = e.Message;
+            ShowNoAccess(e.Message);
+            if (Upd.A.Auto && HasIncomingUpdate()) await AutoStartAsync();
         }
         finally { _resolving = false; }
     }
@@ -1208,7 +1228,6 @@ public sealed class MainForm : Form
 
     private void SelectStoreForDisplay(bool resetPlan)
     {
-        _githubSelected = false;
         Upd.DownloadFile = Upd.StoreFileName.Length > 0 ? Upd.StoreFileName : Path.GetFileName(Upd.UpdateUrl ?? "");
         Upd.DownloadUrl = Upd.UpdateUrl ?? "";
         Upd.DownloadSource = Upd.StoreFileName.Length > 0 ? "Sia Store" : "Ссылка";
@@ -1228,7 +1247,6 @@ public sealed class MainForm : Form
 
     private void SelectGitHubForDisplay(GitHubOffer offer)
     {
-        _githubSelected = true;
         Upd.DownloadFile = offer.FileName;
         Upd.DownloadUrl = offer.Url;
         Upd.DownloadSource = "GitHub";
@@ -1299,9 +1317,11 @@ public sealed class MainForm : Form
             Ui(() =>
             {
                 _githubLookupDone = true;
+                Upd.GitHubOffer = null;
+                Upd.GitHubProblem = "GitHub-репозиторий не задан";
                 _btnGitHub.Visible = true;
-                _btnGitHub.Enabled = false;
                 UpdateGitHubTip();
+                RefreshActionButtons();
                 Invalidate();
             });
             return;
@@ -1314,9 +1334,10 @@ public sealed class MainForm : Form
             {
                 Log.Write("github: " + repo + " — " + lookup.Error);
                 _githubLookupDone = true;
+                Upd.GitHubOffer = null;
                 _btnGitHub.Visible = true;
-                _btnGitHub.Enabled = false;
                 UpdateGitHubTip();
+                RefreshActionButtons();
                 Invalidate();
                 return;
             }
@@ -1324,9 +1345,9 @@ public sealed class MainForm : Form
             Upd.GitHubOffer = offer;
             _githubLookupDone = true;
             _btnGitHub.Visible = true;
-            _btnGitHub.Enabled = !_running;
             _btnGitHub.Label = L.T("buttons.github");
             UpdateGitHubTip();
+            RefreshActionButtons();
             Log.Write($"github: {offer.Repo} {offer.Tag} — ZIP {offer.FileName}; sha256 {offer.Sha}; {offer.Url}");
             // Пока пользователь не выбрал источник сам, карточка соответствует главной
             // оранжевой кнопке GitHub. После нажатия SiaPLC она переключится на Store.
@@ -1340,27 +1361,6 @@ public sealed class MainForm : Form
         });
     }
 
-    private bool ShowReady()
-    {
-        if (Upd.UpdateUrl is not null)
-        {
-            var ver = string.IsNullOrWhiteSpace(Upd.AvailableVersion) ? Upd.A.Version : Upd.AvailableVersion;
-            var built = string.IsNullOrWhiteSpace(Upd.AvailableBuilt) ? Upd.A.Built : Upd.AvailableBuilt;
-            _availableVersion = ver; _availableBuilt = built;
-            SelectStoreForDisplay(resetPlan: true);
-            _statusKey = ""; _statusArgs = Array.Empty<object?>(); _statusRaw = ""; _faultStatus = false; _spaceFault = false;
-            Invalidate();
-            return true;
-        }
-        if (Upd.NoUpdate)
-        {
-            SetStatusKey("upd.up_to_date_status");
-            LockButtons();
-            return true;
-        }
-        return false;
-    }
-
     private void ShowCatalog(JsonObject root)
     {
         if (string.IsNullOrWhiteSpace(Upd.A.Id)) { ShowMissing("id"); return; }
@@ -1368,50 +1368,96 @@ public sealed class MainForm : Form
         if (entry is null) { ShowMissing(Upd.A.Id); return; }
         var release = Catalog.ForMode(entry, Upd.A.Mode);
         if (release is null) { ShowMissing(Upd.A.Mode); return; }
+        _storeLookupDone = true;
         Upd.AvailableVersion = release.Version; Upd.AvailableBuilt = release.Built;
-        if (Upd.A.Check && !IsNewer(release))
-        {
-            Upd.NoUpdate = true;
-            SetPlan("upd.up_to_date_store", release.Version, ChannelOf(release), release.Built);
-            _sourceFolder = ""; _noteKey = ""; _planFault = false;
-            SetStatusKey("upd.up_to_date_status");
-            LockButtons();
-            return;
-        }
+        _availableVersion = release.Version; _availableBuilt = release.Built;
         Upd.UpdateUrl = Catalog.UrlForProgram(Upd.A.Store, Upd.A.Id, release, root);
         Upd.UpdateSha = release.Sha;
         Upd.StoreFileName = Path.GetFileName(release.File ?? "");
-        _availableVersion = release.Version; _availableBuilt = release.Built;
-        if (Upd.GitHubOffer is not null && !_sourceChosenByUser) SelectGitHubForDisplay(Upd.GitHubOffer);
+        _storeNewer = IsNewer(release);
+        // Флаг оставлен только для диагностики. Он больше НЕ блокирует кнопки:
+        // установленная версия — не запрет переустановить её или сохранить архив.
+        Upd.NoUpdate = !_storeNewer;
+        if (Upd.GitHubOffer is not null && !_sourceChosenByUser && GitHubIsPreferred()) SelectGitHubForDisplay(Upd.GitHubOffer);
         else SelectStoreForDisplay(resetPlan: true);
-        SetStatusKey("");
-        UnlockButtons();
+        var installed = TargetVersion();
+        var sameInstalled = VersionGuard.Same(installed, release.Version)
+                            || (Upd.GitHubOffer is { } ghSame && VersionGuard.Same(installed, ghSame.Version));
+        if (!_storeNewer && !GitHubIsPreferred())
+            SetStatusKey(sameInstalled ? "upd.same_installed_ready" : "upd.archives_ready", installed);
+        else
+            SetStatusKey("");
+        Upd.State = "ожидание";
+        RefreshActionButtons();
         QueueSourceMismatchAlert();
+    }
+
+    /// <summary>Забыть данные Sia Store, не трогая найденный GitHub. Кнопки пересчитываются отдельно.</summary>
+    private void ClearStoreOffer(bool lookupDone)
+    {
+        _storeLookupDone = lookupDone;
+        _storeNewer = false;
+        _availableVersion = ""; _availableBuilt = "";
+        Upd.AvailableVersion = ""; Upd.AvailableBuilt = "";
+        Upd.UpdateUrl = null; Upd.UpdateSha = ""; Upd.StoreFileName = "";
+        Upd.NoUpdate = false;
+    }
+
+    /// <summary>Один источник может быть недоступен — второй обязан остаться рабочим.</summary>
+    private bool ShowGitHubOnly(string statusKey)
+    {
+        if (_selfOnly || Upd.GitHubOffer is null) return false;
+        SelectGitHubForDisplay(Upd.GitHubOffer);
+        SetStatusKey(statusKey);
+        RefreshActionButtons();
+        Invalidate();
+        return true;
     }
 
     private void ShowNoAccess(string problem)
     {
         Upd.State = "нет доступа";
+        ClearStoreOffer(lookupDone: true);
+        Log.Write("магазин: нет доступа — " + problem);
+        if (ShowGitHubOnly("status.store_unavailable_github")) return;
         _planKey = "upd.no_access_no_store"; _planArgs = new object?[] { problem }; _planFault = true; _sourceFolder = "";
         var clock = Upd.CheckMs > 0 ? L.F("upd.checked_for", Upd.CheckMs / 1000.0) : "";
         _noteKey = "upd.no_access_note"; _noteArgs = new object?[] { clock };
         SetStatusKey("status.no_access");
-        _btnSave.Enabled = false;
-        Log.Write("магазин: нет доступа — " + problem);
+        RefreshActionButtons();
         Invalidate();
     }
 
     private void ShowMissing(string why)
     {
         Upd.State = "нет в каталоге";
+        ClearStoreOffer(lookupDone: true);
+        Log.Write("магазин: подходящего выпуска нет — " + why);
+        if (ShowGitHubOnly("status.store_missing_github")) return;
         _planKey = "upd.store_missing_top"; _planArgs = new object?[] { why }; _planFault = true; _sourceFolder = ""; _noteKey = "";
         SetStatusKey("upd.store_missing_status", why);
-        _btnSave.Enabled = false;
+        RefreshActionButtons();
         Invalidate();
     }
 
-    private void LockButtons() { _btnUpdate.Enabled = false; _btnSave.Enabled = false; }
-    private void UnlockButtons() { if (_selfOnly) return; _btnUpdate.Enabled = true; _btnSave.Enabled = true; }
+    /// <summary>
+    /// Единое правило доступности действий: версия есть в источнике — кнопка источника
+    /// активна и для установки, и для сохранения архива. Никаких блокировок «уже последняя».
+    /// </summary>
+    private void RefreshActionButtons()
+    {
+        var ready = !_running && !_savingArchive;
+        var canStore = !_selfOnly && Upd.UpdateUrl is not null;
+        var canGitHub = !_selfOnly && Upd.GitHubOffer is not null;
+        _btnUpdate.Enabled = ready && canStore;
+        _btnGitHub.Enabled = ready && canGitHub;
+        _btnSaveStore.Enabled = ready && canStore;
+        _btnSaveGitHub.Enabled = ready && canGitHub;
+        _btnUpdateAll.Enabled = _selfStateKey == "self.latest" && !_massUpdateOpen && !_running;
+        _btnDotnet.Enabled = ready;
+        _btnFixAll.Enabled = ready && !_fixing;
+        _btnCancel.Enabled = _running && _runCts is { IsCancellationRequested: false };
+    }
 
     private static bool IsNewer(Artifact release)
     {
@@ -1443,9 +1489,13 @@ public sealed class MainForm : Form
     private static string ReserveStoreUrl() =>
         Upd.A.Store.TrimEnd('/') + "/download/" + Uri.EscapeDataString(Upd.A.Id) + "?src=updater";
 
+    /// <summary>Автозапуск только при реально доступной более новой версии. Равную версию никогда не ставим сами.</summary>
+    private bool HasIncomingUpdate() =>
+        !_selfOnly && (GitHubIsPreferred() || (_storeNewer && Upd.UpdateUrl is not null));
+
     private async Task AutoStartAsync()
     {
-        if ((Upd.UpdateUrl is null && !GitHubIsPreferred()) || _running) return;
+        if (!HasIncomingUpdate() || _running) return;
         var autoUrl = GitHubIsPreferred() ? Upd.GitHubOffer?.Url ?? "" : Upd.UpdateUrl ?? "";
         if (autoUrl.Length == 0) return;
         if (Attempts.TryGet(autoUrl, out var attemptedAt) && !Upd.AttemptRecorded)
@@ -1568,8 +1618,8 @@ public sealed class MainForm : Form
 
     private async Task InstallDotnetAsync()
     {
-        if (_running) return;
-        _running = true; _btnUpdate.Enabled = false; _btnGitHub.Enabled = false; _btnSave.Enabled = false; _btnDotnet.Enabled = false; _btnFixAll.Enabled = false;
+        if (_running || _savingArchive) return;
+        _running = true; RefreshActionButtons();
         _fileProgress = 0; Upd.DownloadProgress = 0;
         try
         {
@@ -1593,12 +1643,7 @@ public sealed class MainForm : Form
 
     private void RestoreAfterRun()
     {
-        _btnUpdate.Enabled = Upd.UpdateUrl is not null;
-        _btnGitHub.Enabled = Upd.GitHubOffer is not null;
-        _btnSave.Enabled = Upd.UpdateUrl is not null || Upd.GitHubOffer is not null;
-        _btnUpdateAll.Enabled = _selfStateKey == "self.latest" && !_massUpdateOpen;
-        _btnDotnet.Enabled = true;
-        _btnFixAll.Enabled = true;
+        RefreshActionButtons();
         _btnCancel.Enabled = false;
     }
 
@@ -1680,7 +1725,7 @@ public sealed class MainForm : Form
         Upd.InstalledAfter = "";
         Upd.ZipExeVersion = "";
         _sourceChosenByUser = true;
-        _running = true; _btnUpdate.Enabled = false; _btnGitHub.Enabled = false; _btnCancel.Enabled = true; _btnSave.Enabled = false; _btnDotnet.Enabled = false; _btnFixAll.Enabled = false; _btnUpdateAll.Enabled = false;
+        _running = true; RefreshActionButtons(); _btnCancel.Enabled = true;
         if (fromGitHub && github is not null) SelectGitHubForDisplay(github);
         else SelectStoreForDisplay(resetPlan: true);
         Upd.State = "обновление";
@@ -1689,6 +1734,7 @@ public sealed class MainForm : Form
         Invalidate();
         using var cts = new CancellationTokenSource();
         _runCts = cts;
+        var intentionalReinstall = false;
         try
         {
             await Updater.RunAsync(Upd.A, archiveUrl, archiveSha,
@@ -1723,7 +1769,14 @@ public sealed class MainForm : Form
                 Log.Write($"версия ДО {Upd.InstalledBefore} → ожидалось {Upd.ExpectedVersion} → фактически установлено {actualAfter}; источник {Upd.DownloadSource}; ZIP {Upd.DownloadFile}; скачано {Upd.DownloadZipPath}; распаковано {Upd.ExtractDir}; установлено в {Upd.A.Dir}");
                 if (Upd.ExpectedVersion.Length > 0 && actualAfter.Length > 0 && actualAfter != "0.0.0" && !VersionGuard.Same(actualAfter, Upd.ExpectedVersion))
                     throw new VersionMismatchException($"после установки версия {actualAfter}, ожидалась {Upd.ExpectedVersion}", afterInstall: true);
-                if (Upd.InstalledBefore.Length > 0 && VersionGuard.Same(Upd.InstalledBefore, actualAfter))
+                intentionalReinstall = sameInstalled && VersionGuard.Same(installedBefore, actualAfter);
+                if (intentionalReinstall)
+                {
+                    // Пользователь сам выбрал переустановить уже установленную версию.
+                    // Файлы заменены, запуск проверен — это успех, а не «версия не изменилась».
+                    Log.Write($"повторная установка той же версии завершена успешно: {installedBefore} → {actualAfter}; источник {Upd.DownloadSource}; ZIP {Upd.DownloadFile}");
+                }
+                else if (Upd.InstalledBefore.Length > 0 && VersionGuard.Same(Upd.InstalledBefore, actualAfter))
                 {
                     var facts = new List<VersionFact>
                     {
@@ -1744,7 +1797,8 @@ public sealed class MainForm : Form
                 else Log.Write($"результат по версии: {Upd.InstalledBefore} → {actualAfter} (версия изменилась)");
             }
             Upd.State = "готово";
-            SetStatusKey(""); ClearAction();
+            ClearAction();
+            SetStatusKey(intentionalReinstall ? "status.reinstalled_same" : "", candidateVersion);
             for (var left = 5; left > 0; left--)
             {
                 await Task.Delay(1000);
@@ -1807,10 +1861,22 @@ public sealed class MainForm : Form
         Invalidate();
     }
 
-    private async Task SaveArchiveAsync()
+    /// <summary>
+    /// Сохранить ZIP в выбранную пользователем папку, ничего не устанавливая.
+    /// fromGitHub=false — строго Sia Store, true — строго GitHub. Один источник никогда
+    /// не подменяет другой: пользователь сам выбрал, какой архив и откуда ему нужен.
+    /// </summary>
+    private async Task SaveArchiveAsync(bool fromGitHub)
     {
-        var archiveUrl = _githubSelected && Upd.GitHubOffer is not null ? Upd.GitHubOffer.Url : Upd.UpdateUrl;
-        if (archiveUrl is null) { SetStatusKey("status.nothing_to_save"); return; }
+        if (_running || _savingArchive) return;
+        var github = fromGitHub ? Upd.GitHubOffer : null;
+        var archiveUrl = fromGitHub ? github?.Url : Upd.UpdateUrl;
+        var archiveSha = fromGitHub ? github?.Sha ?? "" : Upd.UpdateSha;
+        if (archiveUrl is null)
+        {
+            SetStatusKey(fromGitHub ? "status.nothing_to_save_github" : "status.nothing_to_save_store");
+            return;
+        }
         string fileName;
         try { fileName = Path.GetFileName(new Uri(archiveUrl).LocalPath); } catch { fileName = "update.zip"; }
         using var dialog = new SaveFileDialog
@@ -1820,22 +1886,63 @@ public sealed class MainForm : Form
             Filter = L.T("dialog.zip_filter")
         };
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        await SaveArchiveToAsync(fromGitHub, dialog.FileName);
+    }
+
+    /// <summary>Общее ядро кнопок сохранения и диагностического канала: скачать выбранный источник, проверить SHA, не устанавливать.</summary>
+    internal async Task<bool> SaveArchiveToAsync(bool fromGitHub, string targetPath)
+    {
+        if (_running || _savingArchive || string.IsNullOrWhiteSpace(targetPath)) return false;
+        var github = fromGitHub ? Upd.GitHubOffer : null;
+        var archiveUrl = fromGitHub ? github?.Url : Upd.UpdateUrl;
+        var archiveSha = fromGitHub ? github?.Sha ?? "" : Upd.UpdateSha;
+        if (archiveUrl is null)
+        {
+            SetStatusKey(fromGitHub ? "status.nothing_to_save_github" : "status.nothing_to_save_store");
+            return false;
+        }
+        string fullPath;
+        try { fullPath = Path.GetFullPath(targetPath); }
+        catch (Exception ex) { SetStatusKey("status.archive_failed", ex.Message); return false; }
+        _savingArchive = true;
+        _progress = 0; _fileProgress = 0; Upd.Progress = 0; Upd.DownloadProgress = 0;
+        RefreshActionButtons();
+        SetStatusKey("status.downloading_archive");
         try
         {
-            _btnSave.Enabled = false;
-            _btnGitHub.Enabled = false;
-            SetStatusKey("status.downloading_archive");
-            _fileProgress = 0; Upd.DownloadProgress = 0;
-            await Net.DownloadAsync(archiveUrl, dialog.FileName, p => Ui(() =>
+            Log.Write($"сохранение архива: источник {(fromGitHub ? "GitHub" : "Sia Store")}; {archiveUrl} → {fullPath}; ожидаемый SHA-256 {archiveSha}");
+            await Net.DownloadAsync(archiveUrl, fullPath, p => Ui(() =>
             {
                 _progress = Math.Clamp((int)Math.Round((double)p), 0, 100);
                 _fileProgress = _progress; Upd.Progress = _progress; Upd.DownloadProgress = _fileProgress;
                 Invalidate();
             }));
-            SetStatusKey("status.archive_saved", dialog.FileName);
+            if (archiveSha.Length > 0)
+            {
+                try { Updater.VerifySha(fullPath, archiveSha, archiveUrl); }
+                catch
+                {
+                    try { if (File.Exists(fullPath)) File.Delete(fullPath); } catch { }
+                    throw;
+                }
+            }
+            SetStatusKey(fromGitHub ? "status.archive_saved_github" : "status.archive_saved_store", fullPath);
+            Log.Write($"архив сохранён без установки: {fullPath}; источник {(fromGitHub ? "GitHub" : "Sia Store")}; SHA-256 {(archiveSha.Length > 0 ? "проверен" : "не задан")}");
+            return true;
         }
-        catch (Exception ex) { SetStatusKey("status.archive_failed", ex.Message); }
-        finally { _btnSave.Enabled = true; _btnGitHub.Enabled = Upd.GitHubOffer is not null; _progress = 0; Invalidate(); }
+        catch (Exception ex)
+        {
+            SetStatusKey("status.archive_failed", ex.Message);
+            Log.Write("сохранение архива: ОШИБКА — " + ex.Message);
+            return false;
+        }
+        finally
+        {
+            _savingArchive = false;
+            _progress = 0; _fileProgress = 0; Upd.Progress = 0; Upd.DownloadProgress = 0;
+            RefreshActionButtons();
+            Invalidate();
+        }
     }
 
     private async Task RunSelfUpdateAsync()
@@ -2163,6 +2270,12 @@ public sealed class MainForm : Form
             ["pipe_connections"] = _pipe.Connections,
             ["store"] = Upd.A.Store,
             ["available_version"] = _availableVersion,
+            ["store_available"] = Upd.UpdateUrl is not null,
+            ["store_version"] = Upd.AvailableVersion,
+            ["store_lookup_done"] = _storeLookupDone,
+            ["store_file"] = Upd.StoreFileName,
+            ["store_url"] = Upd.UpdateUrl ?? "",
+            ["store_sha256"] = Upd.UpdateSha,
             ["download_file"] = Upd.DownloadFile,
             ["download_source"] = Upd.DownloadSource,
             ["download_url"] = Upd.DownloadUrl,
@@ -2181,7 +2294,8 @@ public sealed class MainForm : Form
                 ["update"] = new JsonObject { ["x"] = _btnUpdate.Left, ["y"] = _btnUpdate.Top, ["w"] = _btnUpdate.Width, ["h"] = _btnUpdate.Height, ["enabled"] = _btnUpdate.Enabled, ["text"] = _btnUpdate.Label },
                 ["github"] = new JsonObject { ["x"] = _btnGitHub.Left, ["y"] = _btnGitHub.Top, ["w"] = _btnGitHub.Width, ["h"] = _btnGitHub.Height, ["visible"] = _btnGitHub.Visible, ["enabled"] = _btnGitHub.Enabled, ["text"] = _btnGitHub.Label },
                 ["cancel"] = new JsonObject { ["x"] = _btnCancel.Left, ["y"] = _btnCancel.Top, ["w"] = _btnCancel.Width, ["h"] = _btnCancel.Height, ["enabled"] = _btnCancel.Enabled, ["text"] = _btnCancel.Label },
-                ["save"] = new JsonObject { ["x"] = _btnSave.Left, ["y"] = _btnSave.Top, ["w"] = _btnSave.Width, ["h"] = _btnSave.Height, ["enabled"] = _btnSave.Enabled, ["text"] = _btnSave.Label },
+                ["save_store"] = new JsonObject { ["x"] = _btnSaveStore.Left, ["y"] = _btnSaveStore.Top, ["w"] = _btnSaveStore.Width, ["h"] = _btnSaveStore.Height, ["enabled"] = _btnSaveStore.Enabled, ["text"] = _btnSaveStore.Label },
+                ["save_github"] = new JsonObject { ["x"] = _btnSaveGitHub.Left, ["y"] = _btnSaveGitHub.Top, ["w"] = _btnSaveGitHub.Width, ["h"] = _btnSaveGitHub.Height, ["enabled"] = _btnSaveGitHub.Enabled, ["text"] = _btnSaveGitHub.Label },
                 ["dotnet"] = new JsonObject { ["x"] = _btnDotnet.Left, ["y"] = _btnDotnet.Top, ["w"] = _btnDotnet.Width, ["h"] = _btnDotnet.Height, ["enabled"] = _btnDotnet.Enabled, ["text"] = _btnDotnet.Label },
                 ["close"] = new JsonObject { ["x"] = _btnCloseWindow.Left, ["y"] = _btnCloseWindow.Top, ["w"] = _btnCloseWindow.Width, ["h"] = _btnCloseWindow.Height, ["enabled"] = _btnCloseWindow.Enabled, ["text"] = _btnCloseWindow.Label },
                 ["fix_all"] = new JsonObject { ["x"] = _btnFixAll.Left, ["y"] = _btnFixAll.Top, ["w"] = _btnFixAll.Width, ["h"] = _btnFixAll.Height, ["enabled"] = _btnFixAll.Enabled && !_running && !_fixing, ["text"] = _btnFixAll.Label }
@@ -2282,6 +2396,33 @@ public sealed class MainForm : Form
                             var state = StatusJson();
                             state["fix_all_ok"] = fixedOk;
                             if (!fixedOk)
+                            {
+                                state["ok"] = false;
+                                state["error"] = StatusText();
+                            }
+                            return state;
+                        });
+                    }
+                    catch (Exception ex) { return Fail(ex.Message); }
+                }
+            case "save_archive":
+            case "save_zip":
+                {
+                    var source = Arg("source", "from").ToLowerInvariant();
+                    var isGitHub = source is "github" or "gh";
+                    if (!isGitHub && source is not ("store" or "siaplc" or "shop"))
+                        return Fail("source must be store or github");
+                    var target = Arg("out", "path", "file");
+                    if (target.Length == 0) return Fail("path is required");
+                    if (_running || _savingArchive) return Fail("busy");
+                    try
+                    {
+                        var savedOk = await OnUiAsync(() => SaveArchiveToAsync(isGitHub, target));
+                        return await OnUi(() =>
+                        {
+                            var state = StatusJson();
+                            state["save_ok"] = savedOk;
+                            if (!savedOk)
                             {
                                 state["ok"] = false;
                                 state["error"] = StatusText();

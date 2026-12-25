@@ -309,7 +309,7 @@ public static class Updater
 
     /// Проверить sha256 скачанного архива по хэшу из каталога.
     /// Хэша в каталоге нет (старый формат или ручная ссылка) — пропускаем с записью в журнал.
-    private static void VerifySha(string zip, string expected, string url)
+    internal static void VerifySha(string zip, string expected, string url)
     {
         expected = (expected ?? "").Trim();
         if (expected.Length == 0)
@@ -325,7 +325,7 @@ public static class Updater
         if (!actual.Equals(expected, StringComparison.OrdinalIgnoreCase))
         {
             Log.Write($"sha256: НЕ СОВПАЛ — {url}: в каталоге {expected}, у файла {actual}");
-            throw new InvalidOperationException("архив не совпал по контрольной сумме — обновление отменено");
+            throw new InvalidOperationException("архив не совпал по контрольной сумме SHA-256");
         }
 
         Log.Write($"sha256: сошёлся — {actual}");
