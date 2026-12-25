@@ -1,0 +1,59 @@
+{
+  "schema": "sia.showcase/1",
+  "id": "SiaUpdater",
+  "lang": "zh",
+  "title": "SiaUpdater — SiaGlobe 程序更新窗口",
+  "summary": "SiaGlobe 生态程序的统一更新窗口：从商店下载压缩包、解压、替换文件并启动新版本；左栏负责 SiaUpdater 自身更新和可用磁盘空间阈值。",
+  "description": [
+    {
+      "title": "这是什么",
+      "text": "SiaUpdater 是一款 Windows 桌面工具，用于更新 Sia 生态程序：检查商店、下载并解压压缩包、替换文件并启动新版本。手动模式下，标题栏中的“全部处理”按钮可以打开文件夹选择并递归修复文件完整性标签。"
+    },
+    {
+      "title": "可用空间阈值",
+      "text": "更新前 SiaUpdater 会检查安装目录所在磁盘的可用空间。阈值可设置为 1 到 1000 GB，并保存在程序旁的 config.json 中。空间不足时更新会被阻止并弹出独立的红色警告窗口；空间充足时检查只在状态栏短暂显示“Ok”几秒。"
+    },
+    {
+      "title": "访问密钥与本地商店",
+      "text": "来自其他网络的 debug 压缩包可以输入 SiaDesk 设备密钥，密钥受保护保存且不会写入日志。本地商店会在局域网中查找，不可用时回退到受站点证书信任的 HTTPS 目录。"
+    }
+  ],
+  "features": [
+    {
+      "title": "单窗口更新",
+      "text": "下载、解压、替换文件和启动程序等步骤都在一个窗口中显示，并带有进度和清晰状态。"
+    },
+    {
+      "title": "1–1000 GB 阈值",
+      "text": "可用空间阈值可在窗口中设置并保存到 config.json；检查使用安装目录所在磁盘。"
+    },
+    {
+      "title": "清晰的警告",
+      "text": "空间不足时会打开独立窗口，红色标题下清楚显示可用空间和所需空间。"
+    },
+    {
+      "title": "全部处理 — Medium 标签",
+      "text": "点击标题栏中的“全部处理”按钮并选择文件夹。程序会遍历所有子文件夹，移除文件的“来自互联网”标记，并将文件完整性标签从 Low 改为 Medium；修改标签需要管理员权限。"
+    }
+  ],
+  "themes": [
+    {
+      "id": "luma-1",
+      "title": "LUMA-1",
+      "preview": "preview-luma-1.webp",
+      "screen": "screen-luma-1.png"
+    },
+    {
+      "id": "vectra-9",
+      "title": "VECTRA-9",
+      "preview": "preview-vectra-9.webp",
+      "screen": "screen-vectra-9.png"
+    },
+    {
+      "id": "kiber-7",
+      "title": "KIBER-7",
+      "preview": "preview-kiber-7.webp",
+      "screen": "screen-kiber-7.png"
+    }
+  ]
+}

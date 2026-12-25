@@ -1,0 +1,23 @@
+{
+  "project_id": "SiaUpdater",
+  "tech_stack": "dotnet_winforms",
+  "run": false,
+  "working_dir": "{PROJECT_ROOT}",
+  "environment": {
+    "PATH_APPEND": ["{TOOLS_ROOT}\\dotnet"],
+    "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
+    "DOTNET_NOLOGO": "1"
+  },
+  "modes": {
+    "debug": {
+      "build_command": "dotnet publish -c Debug -r win-x64 --self-contained false -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=false -p:DebugType=None -o publish-debug",
+      "build_dir": "{PROJECT_ROOT}\\publish-debug"
+    },
+    "release": {
+      "build_command": "dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=false -p:DebugType=None -o publish",
+      "build_dir": "{PROJECT_ROOT}\\publish"
+    }
+  },
+  "artifacts": ["SiaUpdater.exe", "themes_SiaUpdater", "lang_SiaUpdater"],
+  "create_zip": true
+}

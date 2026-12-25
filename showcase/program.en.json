@@ -1,0 +1,59 @@
+{
+  "schema": "sia.showcase/1",
+  "id": "SiaUpdater",
+  "lang": "en",
+  "title": "SiaUpdater — update window for SiaGlobe programs",
+  "summary": "A single update window for SiaGlobe ecosystem applications: downloads the archive from the store, unpacks it, replaces files and launches the new version; the left column handles SiaUpdater self-update and the free disk space threshold.",
+  "description": [
+    {
+      "title": "What it is",
+      "text": "SiaUpdater is a Windows desktop utility that updates Sia ecosystem applications: it checks the store, downloads and unpacks the archive, replaces files and starts the new version. In manual mode the All at once button in the header helps to pick a folder, walk it recursively and fix file integrity labels."
+    },
+    {
+      "title": "Free space threshold",
+      "text": "Before updating, SiaUpdater checks free space on the drive containing the installation folder. The threshold is set in gigabytes from 1 to 1000 GB and saved to config.json next to the program. When space is low, the update is blocked and a separate red warning window appears; when space is sufficient, the check briefly shows “Ok” for a couple of seconds."
+    },
+    {
+      "title": "Access key and local store",
+      "text": "For debug archives from another network, the device key from SiaDesk can be entered and is stored protected without appearing in the log. The local store is discovered over the local network and falls back to the HTTPS catalog trusted by the site certificates."
+    }
+  ],
+  "features": [
+    {
+      "title": "Single-window update",
+      "text": "Download, unpack, file replacement and program launch stages are shown in one window with progress and clear statuses."
+    },
+    {
+      "title": "1–1000 GB threshold",
+      "text": "The free disk space threshold is configured in the window and saved to config.json; the check uses the installation folder drive."
+    },
+    {
+      "title": "Clear warning",
+      "text": "When space is insufficient, a separate window with a red heading appears and shows exactly how much is free and how much is required."
+    },
+    {
+      "title": "All at once — Medium labels",
+      "text": "The All at once button in the header opens a folder picker. The app walks every subfolder, removes the Mark of the Web from files and changes their integrity label from Low to Medium; administrator rights are required for the label change."
+    }
+  ],
+  "themes": [
+    {
+      "id": "luma-1",
+      "title": "LUMA-1",
+      "preview": "preview-luma-1.webp",
+      "screen": "screen-luma-1.png"
+    },
+    {
+      "id": "vectra-9",
+      "title": "VECTRA-9",
+      "preview": "preview-vectra-9.webp",
+      "screen": "screen-vectra-9.png"
+    },
+    {
+      "id": "kiber-7",
+      "title": "KIBER-7",
+      "preview": "preview-kiber-7.webp",
+      "screen": "screen-kiber-7.png"
+    }
+  ]
+}

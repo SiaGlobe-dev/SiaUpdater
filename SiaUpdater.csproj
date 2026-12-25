@@ -1,0 +1,62 @@
+<!-- MIT License · Copyright (c) 2026 Elena Me · SiaPLC-AiStudio (SiaGlobe, SiaPLC) · Source: https://siaplc.ru · MANIFEST-XML-PROJECT -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Authors>Elena Me (https://vk.ru/siaplc)</Authors>
+    <Company>SiaGlobe (https://siaplc.ru)</Company>
+    <Copyright>SiaGlobe © 2026 · Сайт: https://siaplc.ru · Разработчик: Elena Me · https://vk.ru/siaplc · Лицензия: MIT</Copyright>
+    <PackageProjectUrl>https://siaplc.ru</PackageProjectUrl>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <!-- Высокое DPI задаём свойством проекта, а не манифестом: так требует WinForms -->
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <Nullable>enable</Nullable>
+    <Version>0.1.222</Version>
+    <FileVersion>0.1.222</FileVersion>
+    <AssemblyVersion>0.1.222</AssemblyVersion>
+    <Product>SiaUpdater</Product>
+    <FileDescription>SiaUpdater — окно обновления программ</FileDescription>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>SiaUpdater</AssemblyName>
+    <RootNamespace>SiaUpdater</RootNamespace>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\icon.ico</ApplicationIcon>
+    
+    <NoWarn>$(NoWarn);CS8618;CA1416;WFO1000</NoWarn>
+  </PropertyGroup>
+
+  <!-- Р’РµСЂСЃРёСЏ Р¶РёРІС‘С‚ Р·РґРµСЃСЊ Рё Р·Р°С€РёРІР°РµС‚СЃСЏ РІ EXE. Р’ config.json РµС‘ Р±РѕР»СЊС€Рµ РЅРµС‚:
+       SiaUpdater С‡РёС‚Р°РµС‚ СЃРІРѕР№ РЅРѕРјРµСЂ РёР· exe, Р° РЅРµ РёР· РєРѕРЅС„РёРіР°. -->
+
+  <ItemGroup>
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- РљРѕСЂРЅРµРІС‹Рµ СЃРµСЂС‚РёС„РёРєР°С‚С‹ СЂСѓСЃСЃРєРѕРіРѕ РґРѕРІРµСЂРµРЅРЅРѕРіРѕ С†РµРЅС‚СЂР°: СЃР°Р№С‚ siaplc.ru СЂР°Р±РѕС‚Р°РµС‚ РЅР° РЅРёС… -->
+    <EmbeddedResource Include="Assets\russian_trusted_root_ca.pem" />
+    <EmbeddedResource Include="Assets\russian_trusted_sub_ca.pem" />
+    <EmbeddedResource Include="Assets\isrg_root_x1.pem" />
+    <EmbeddedResource Include="Assets\isrg_root_x2.pem" />
+    <EmbeddedResource Include="Assets\icon.ico" />
+    <!-- Р›РѕРіРѕС‚РёРї СЌРєРѕСЃРёСЃС‚РµРјС‹ РІ Р»РµРІРѕР№ РєРѕР»РѕРЅРєРµ РѕРєРЅР° -->
+    <EmbeddedResource Include="Assets\logo.png" />
+    <!-- Аварийный самовосстановитель ресурсов: если старая версия самообновления скопировала только EXE -->
+    <EmbeddedResource Include="themes_SiaUpdater\luma-1.json" LogicalName="SiaUpdater.Embedded.themes_SiaUpdater.luma-1.json" />
+    <EmbeddedResource Include="themes_SiaUpdater\vectra-9.json" LogicalName="SiaUpdater.Embedded.themes_SiaUpdater.vectra-9.json" />
+    <EmbeddedResource Include="themes_SiaUpdater\kiber-7.json" LogicalName="SiaUpdater.Embedded.themes_SiaUpdater.kiber-7.json" />
+    <EmbeddedResource Include="lang_SiaUpdater\ru.json" LogicalName="SiaUpdater.Embedded.lang_SiaUpdater.ru.json" />
+    <EmbeddedResource Include="lang_SiaUpdater\en.json" LogicalName="SiaUpdater.Embedded.lang_SiaUpdater.en.json" />
+    <EmbeddedResource Include="lang_SiaUpdater\zh.json" LogicalName="SiaUpdater.Embedded.lang_SiaUpdater.zh.json" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="themes_SiaUpdater\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="lang_SiaUpdater\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="RemovePdbAfterPublish" AfterTargets="Publish">
+    <ItemGroup><PdbFilesToDelete Include="$(PublishDir)**\*.pdb" /></ItemGroup>
+    <Delete Files="@(PdbFilesToDelete)" />
+  </Target>
+</Project>

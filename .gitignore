@@ -1,0 +1,19 @@
+# Локальная сборка и служебные файлы машины
+bin/
+obj/
+publish/
+publish-debug/
+temp/
+.vs/
+*.user
+*.suo
+*.log
+*.old.exe
+Directory.Build.props
+config.json
+
+# Готовые архивы и exe лежат в GitHub Releases и Sia Store, не в исходниках.
+*.zip
+*.exe
+*.dll
+*.pdb

@@ -1,0 +1,55 @@
+{
+  "schema": 1,
+  "font_size": 20,
+  "zoom": 1,
+  "colors": {
+    "text": "#0F2340",
+    "heading": "#1A56DB",
+    "bg": "#F2F5FA",
+    "button": "#1A56DB"
+  },
+  "sliders": {
+    "track_thickness": 16,
+    "thumb_width": 26,
+    "thumb_height": 26,
+    "track_color": "#DCE7FA",
+    "thumb_color": "#12284A"
+  },
+  "window": {
+    "start_in_tray": true,
+    "open_maximized": true
+  },
+  "tray": {
+    "show_tooltip": true
+  },
+  "update": {
+    "auto": true,
+    "release": true,
+    "beta": false
+  },
+  "blocks": {
+    "solid": false,
+    "border": 2,
+    "radius": 16,
+    "color": "#D7E2F2"
+  },
+  "icon": {
+    "choice": {
+      "shortcut": "default",
+      "tray": "default"
+    },
+    "def": {
+      "bg": "#17A38F",
+      "r": 32,
+      "circles": [],
+      "letter": {
+        "mode": "text",
+        "text": "V",
+        "size": 34,
+        "dy": 0,
+        "color": "#FFFFFF",
+        "svg": ""
+      }
+    }
+  }
+}
