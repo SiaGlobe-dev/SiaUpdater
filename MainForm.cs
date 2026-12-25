@@ -232,7 +232,8 @@ public sealed class MainForm : Form
         _btnDotnet.Kind = ButtonKind.Secondary;
         _btnCloseWindow.Kind = ButtonKind.Secondary;
         _btnUpdateAll.Kind = ButtonKind.Primary;
-        _btnUpdateAll.Visible = false;
+        // Кнопка всегда на месте. Меняется только доступность, не видимость.
+        _btnUpdateAll.Visible = true;
         _btnUpdateAll.Enabled = false;
         _btnUpdateAll.Click += (_, _) => OpenUpdateAll();
         _btnUpdate.Click += async (_, _) => await StartPrimaryAsync();
@@ -321,7 +322,7 @@ public sealed class MainForm : Form
         _btnSave.Font = buttonFont; _btnSave.Label = L.T("buttons.save"); _btnSave.RefreshLook();
         _btnDotnet.Font = buttonFont; _btnDotnet.Label = L.T("buttons.dotnet"); _btnDotnet.RefreshLook();
         _btnCloseWindow.Font = buttonFont; _btnCloseWindow.Label = L.T("buttons.close"); _btnCloseWindow.RefreshLook();
-        _btnUpdateAll.Font = buttonFont; _btnUpdateAll.Label = L.T("buttons.update_all"); _btnUpdateAll.RefreshLook();
+        _btnUpdateAll.Font = UiKit.UiFont(Math.Max(9f, fs), FontStyle.Bold); _btnUpdateAll.Label = L.T("buttons.update_all"); _btnUpdateAll.RefreshLook();
         _slider.RefreshLook();
         _btnCheckSpace.Font = buttonFont; _btnCheckSpace.Label = L.T("disk.check"); _btnCheckSpace.RefreshLook();
         _btnFixAll.Font = buttonFont; _btnFixAll.Label = L.T("buttons.fix_all"); _btnFixAll.RefreshLook();
@@ -923,7 +924,9 @@ public sealed class MainForm : Form
         // Когда окно открыто из SiaAI-Status или другой программы, слева всё равно
         // идёт самообновление SiaUpdater — состояние «последняя версия» общее.
         var canUpdateAll = key == "self.latest" && !_massUpdateOpen;
-        _btnUpdateAll.Visible = canUpdateAll;
+        // Видимость не трогаем: даже пока GitHub/Store проверяются или идёт
+        // обновление, кнопка остаётся на месте и лишь становится недоступной.
+        _btnUpdateAll.Visible = true;
         _btnUpdateAll.Enabled = canUpdateAll && !_running;
         if (canUpdateAll) _btnUpdateAll.BringToFront();
     }

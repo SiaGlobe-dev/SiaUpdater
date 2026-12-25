@@ -266,6 +266,7 @@
     "updateall.status_unknown": "No exe",
     "updateall.status_updating": "Updating… {0}%",
     "updateall.tip": "Find neighboring Sia* folders and update only programs with older versions",
-    "updateall.title": "Update all — SiaUpdater"
+    "updateall.title": "Update all — SiaUpdater",
+    "updateall.apply": "Update"
   }
 }

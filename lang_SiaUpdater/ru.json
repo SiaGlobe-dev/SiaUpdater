@@ -266,6 +266,7 @@
     "updateall.status_unknown": "Нет exe",
     "updateall.status_updating": "Обновляю… {0}%",
     "updateall.tip": "Найти соседние папки Sia* и обновить только программы со старыми версиями",
-    "updateall.title": "Обновить везде — SiaUpdater"
+    "updateall.title": "Обновить везде — SiaUpdater",
+    "updateall.apply": "Обновить"
   }
 }

@@ -266,6 +266,7 @@
     "updateall.status_unknown": "没有 exe",
     "updateall.status_updating": "正在更新… {0}%",
     "updateall.tip": "查找相邻的 Sia* 文件夹并仅更新版本较旧的程序",
-    "updateall.title": "全部更新 — SiaUpdater"
+    "updateall.title": "全部更新 — SiaUpdater",
+    "updateall.apply": "更新"
   }
 }

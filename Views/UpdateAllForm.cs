@@ -44,6 +44,7 @@ public sealed class UpdateAllForm : Form
     private readonly ProgressBar _progress = new();
     private readonly ThemedButton _btnAll = new();
     private readonly ThemedButton _btnClose = new();
+    private readonly Panel _footer = new();
     private JsonObject? _catalog;
     private bool _busy;
     private bool _scanned;
@@ -77,6 +78,7 @@ public sealed class UpdateAllForm : Form
         _note.Text = L.T("updateall.note");
         _note.Font = UiKit.UiFont(9.4f);
         _note.ForeColor = t.Col("muted", Color.DimGray);
+        _note.AutoEllipsis = true;
         _note.Location = new Point(20, 43);
         _note.Size = new Size(ClientSize.Width - 40, 24);
         _note.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
@@ -107,24 +109,39 @@ public sealed class UpdateAllForm : Form
 
         _btnClose.Kind = ButtonKind.Secondary;
         _btnClose.Label = L.T("updateall.close");
-        _btnClose.Font = UiKit.UiFont(10.5f);
-        _btnClose.Size = new Size(132, 40);
-        _btnClose.Location = new Point(ClientSize.Width - 20 - _btnClose.Width, ClientSize.Height - 45);
-        _btnClose.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
+        _btnClose.Font = UiKit.UiFont(10.5f, FontStyle.Bold);
+        _btnClose.Size = new Size(132, 42);
         _btnClose.Click += (_, _) => Close();
 
         _btnAll.Kind = ButtonKind.Primary;
-        _btnAll.Label = L.T("buttons.update_all");
-        _btnAll.Font = UiKit.UiFont(10.5f, FontStyle.Bold);
-        _btnAll.Size = new Size(224, 40);
-        _btnAll.Location = new Point(_btnClose.Left - 10 - _btnAll.Width, _btnClose.Top);
-        _btnAll.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
+        _btnAll.Label = L.T("updateall.apply");
+        _btnAll.Font = UiKit.UiFont(11f, FontStyle.Bold);
+        _btnAll.Size = new Size(210, 42);
         _btnAll.Enabled = false;
         _btnAll.Click += async (_, _) => await RunOutdatedAsync();
+
+        // Нижняя панель действий — как в стандартных формах: кнопки живут внутри
+        // отдельной панели, а не плавают поверх содержимого у нижнего края окна.
+        _footer.Name = "ActionsPanel";
+        _footer.BackColor = t.Col("panel_alt", Color.WhiteSmoke);
+        _footer.Paint += (_, e) =>
+        {
+            using var line = new Pen(t.Col("line", Color.Gainsboro), 1f);
+            e.Graphics.DrawLine(line, 0, 0, _footer.Width, 0);
+        };
+        _footer.Controls.Add(_btnClose);
+        _footer.Controls.Add(_btnAll);
         _btnClose.RefreshLook();
         _btnAll.RefreshLook();
 
-        Controls.AddRange(new Control[] { _heading, _note, _grid, _summary, _progress, _progressText, _btnAll, _btnClose });
+        // Содержимое и панель раскладываются от фактического размера клиентской
+        // области после масштабирования DPI — поэтому кнопки не подрезаются.
+        foreach (Control c in new Control[] { _heading, _note, _grid, _summary, _progress, _progressText, _footer })
+            c.Anchor = AnchorStyles.None;
+        Controls.AddRange(new Control[] { _heading, _note, _grid, _summary, _progress, _progressText, _footer });
+        LayoutContent();
+        Resize += (_, _) => LayoutContent();
+        Load += (_, _) => LayoutContent();
         Shown += async (_, _) => await ScanAsync();
         KeyDown += (_, e) =>
         {
@@ -136,6 +153,34 @@ public sealed class UpdateAllForm : Form
         };
     }
 
+    private void LayoutContent()
+    {
+        var w = ClientSize.Width;
+        var h = ClientSize.Height;
+        if (w < 200 || h < 200) return;
+        const int side = 20;
+        _heading.SetBounds(side, 14, Math.Max(100, w - side * 2), Math.Max(27, _heading.Font.Height + 4));
+        _note.SetBounds(side, _heading.Bottom + 2, Math.Max(100, w - side * 2), Math.Max(24, _note.Font.Height + 4));
+
+        var footerH = Math.Max(68, _btnAll.Height + 24);
+        _footer.SetBounds(0, h - footerH, w, footerH);
+        var btnY = Math.Max(6, (footerH - _btnAll.Height) / 2);
+        _btnClose.SetBounds(Math.Max(side, w - side - _btnClose.Width), btnY, _btnClose.Width, _btnClose.Height);
+        _btnAll.SetBounds(Math.Max(side, _btnClose.Left - 12 - _btnAll.Width), btnY, _btnAll.Width, _btnAll.Height);
+
+        var summaryH = Math.Max(24, _summary.Font.Height + 4);
+        var progressTextH = Math.Max(22, _progressText.Font.Height + 4);
+        var progressTextY = _footer.Top - 14 - progressTextH;
+        var progressY = progressTextY - 6 - _progress.Height;
+        var summaryY = progressY - 6 - summaryH;
+        _summary.SetBounds(side, summaryY, Math.Max(100, w - side * 2), summaryH);
+        _progress.SetBounds(side, progressY, Math.Max(100, w - side * 2), _progress.Height);
+        _progressText.SetBounds(side, progressTextY, Math.Max(100, w - side * 2), progressTextH);
+
+        var gridTop = _note.Bottom + 10;
+        _grid.SetBounds(side, gridTop, Math.Max(100, w - side * 2), Math.Max(100, summaryY - 12 - gridTop));
+    }
+
     private static string DefaultRoot()
     {
         var own = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
@@ -144,9 +189,6 @@ public sealed class UpdateAllForm : Form
 
     private void BuildGrid(UpdTheme t)
     {
-        _grid.Location = new Point(20, 76);
-        _grid.Size = new Size(ClientSize.Width - 40, ClientSize.Height - 186);
-        _grid.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
         _grid.BackgroundColor = t.Col("panel", Color.White);
         _grid.ForeColor = t.Col("text", Color.Black);
         _grid.BorderStyle = BorderStyle.None;
@@ -314,7 +356,7 @@ public sealed class UpdateAllForm : Form
             ? L.F("updateall.ready_fmt", _rows.Count(r => r.Done), _rows.Count(r => r.Done || r.NeedsUpdate))
             : L.F("updateall.count_fmt", _rows.Count, need);
         _btnAll.Enabled = !_busy && _scanned && need > 0;
-        _btnAll.Label = L.T("buttons.update_all");
+        _btnAll.Label = L.T("updateall.apply");
         _btnAll.RefreshLook();
     }
 
