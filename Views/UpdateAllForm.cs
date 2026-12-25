@@ -6,6 +6,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -28,15 +29,12 @@ public sealed class UpdateAllForm : Form
         public string ExeName = "";
         public string Installed = "";
         public string Latest = "";
-        public string Url = "";
-        public string Sha = "";
         public bool NeedsUpdate;
         public bool Done;
         public int GridRow;
     }
 
     private readonly string _root;
-    private readonly bool _launchAfter;
     private readonly List<ProgramRow> _rows = new();
     private readonly DataGridView _grid = new();
     private readonly Label _heading = new();
@@ -51,14 +49,12 @@ public sealed class UpdateAllForm : Form
     private readonly Panel _footer = new();
     private readonly Font _fontHeader = UiKit.UiFont(14f, FontStyle.Bold);
     private const float HeaderH = 56f;
-    private JsonObject? _catalog;
     private bool _busy;
     private bool _scanned;
 
-    public UpdateAllForm(string? root = null, bool launchAfter = true)
+    public UpdateAllForm(string? root = null)
     {
         _root = string.IsNullOrWhiteSpace(root) ? DefaultRoot() : root.Trim();
-        _launchAfter = launchAfter;
         var t = ThemeManager.Current;
         BackColor = t.Col("bg", Color.WhiteSmoke);
         ForeColor = t.Col("text", Color.Black);
@@ -310,7 +306,7 @@ public sealed class UpdateAllForm : Form
         ReadOnly = true
     };
 
-    /// <summary>Перечитать папки, каталог и установленные версии. Во время работы не вызывать.</summary>
+    /// <summary>Прочитать версии SiaUpdater.exe внутри каждой соседней папки Sia*.</summary>
     public async Task ScanAsync()
     {
         if (_busy) return;
@@ -324,51 +320,42 @@ public sealed class UpdateAllForm : Form
         _scanned = false;
         try
         {
+            // Никаких сетевых каталогов и версий чужих программ: только то,
+            // что реально лежит в папке — ProductVersion файла SiaUpdater.exe.
             var dirs = Directory.Exists(_root)
                 ? Directory.GetDirectories(_root)
                     .Where(d => Path.GetFileName(d).StartsWith("Sia", StringComparison.OrdinalIgnoreCase))
                     .OrderBy(d => Path.GetFileName(d), StringComparer.OrdinalIgnoreCase).ToList()
                 : new List<string>();
-
-            var check = await Store.LoadAsync(Upd.A.Store, force: true);
-            if (!check.Ok)
-            {
-                _summary.Text = L.F("updateall.catalog_failed", check.Problem);
-                return;
-            }
-            _catalog = check.Root;
+            var current = Upd.Version;
             foreach (var dir in dirs)
             {
                 var id = Path.GetFileName(dir);
-                var exePath = ExecutableFor(dir, id);
-                var installed = exePath.Length > 0 ? ExeInspector.VersionOf(exePath) : "";
-                var entry = Catalog.Entry(_catalog!, id);
-                var artifact = entry is null ? null : Catalog.Release(entry);
+                var exePath = Path.Combine(dir, "SiaUpdater.exe");
+                var exists = File.Exists(exePath);
+                var installed = exists ? ExeInspector.VersionOf(exePath) : "";
                 var row = new ProgramRow
                 {
-                    Folder = id, Name = entry?["name"]?.GetValue<string>() ?? id, Dir = dir,
-                    ExeName = exePath.Length > 0 ? Path.GetFileName(exePath) : "",
-                    Installed = installed, Latest = artifact?.Version ?? "—"
+                    Folder = id, Name = id, Dir = dir,
+                    ExeName = exists ? "SiaUpdater.exe" : "",
+                    Installed = installed, Latest = exists ? current : "—"
                 };
 
                 string stateKey;
                 string tone;
-                if (exePath.Length == 0) { stateKey = "updateall.status_unknown"; tone = "muted"; }
-                else if (artifact is null) { stateKey = "updateall.status_no_release"; tone = "muted"; }
-                else if (id.Equals("SiaUpdater", StringComparison.OrdinalIgnoreCase)) { stateKey = "updateall.status_self"; tone = "muted"; }
+                if (!exists) { stateKey = "updateall.status_no_updater"; tone = "muted"; }
                 else if (installed.Length == 0 || installed == "0.0.0") { stateKey = "updateall.status_no_version"; tone = "muted"; }
-                else if (Catalog.VersionGreater(artifact.Version, installed))
+                else if (Catalog.VersionGreater(current, installed))
                 {
                     row.NeedsUpdate = true;
-                    row.Url = Catalog.UrlForProgram(Upd.A.Store, id, artifact, _catalog);
-                    row.Sha = artifact.Sha;
                     stateKey = "updateall.status_outdated"; tone = "accent";
                 }
-                else if (Catalog.VersionGreater(installed, artifact.Version)) { stateKey = "updateall.status_newer"; tone = "muted"; }
+                else if (Catalog.VersionGreater(installed, current)) { stateKey = "updateall.status_newer"; tone = "muted"; }
                 else { stateKey = "updateall.status_current"; tone = "green"; }
                 AddRow(row, stateKey, tone);
             }
             _scanned = true;
+            await Task.CompletedTask;
         }
         catch (Exception e)
         {
@@ -380,21 +367,6 @@ public sealed class UpdateAllForm : Form
             _btnClose.Enabled = true;
             RefreshSummary(final: false);
         }
-    }
-
-    private string ExecutableFor(string dir, string id)
-    {
-        var exact = Path.Combine(dir, id + ".exe");
-        if (File.Exists(exact)) return exact;
-        try
-        {
-            // Несколько старых программ названы иначе — берём единственный exe верхнего уровня.
-            var candidates = Directory.GetFiles(dir, "*.exe", SearchOption.TopDirectoryOnly)
-                .Where(p => !Path.GetFileName(p).Equals("SiaUpdater.exe", StringComparison.OrdinalIgnoreCase))
-                .ToArray();
-            return candidates.Length == 1 ? candidates[0] : "";
-        }
-        catch { return ""; }
     }
 
     private void SetState(ProgramRow row, string key, string tone)
@@ -438,7 +410,7 @@ public sealed class UpdateAllForm : Form
         _btnAll.RefreshLook();
     }
 
-    /// <summary>Обновить только отстающие; более новые и равные версии не выбираются.</summary>
+    /// <summary>Заменить только старые копии SiaUpdater.exe на работающую текущую версию.</summary>
     private async Task RunOutdatedAsync()
     {
         if (_busy) return;
@@ -451,7 +423,9 @@ public sealed class UpdateAllForm : Form
         var ok = 0;
         var failed = 0;
         var total = targets.Count;
-        Log.Write($"обновить везде: старт, старых программ {total}, папка '{_root}'");
+        var sourceExe = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "SiaUpdater.exe");
+        var sourceDir = AppContext.BaseDirectory;
+        Log.Write($"обновить везде: старт, старых копий SiaUpdater {total}, текущая версия {Upd.Version}, источник '{sourceExe}', папка '{_root}'");
         try
         {
             for (var index = 0; index < targets.Count; index++)
@@ -464,77 +438,50 @@ public sealed class UpdateAllForm : Form
                 _grid.Rows[row.GridRow].Selected = true;
                 _grid.FirstDisplayedScrollingRowIndex = row.GridRow;
                 UpdateRowProgress(row, 0, index + 1, total);
+                var temp = Path.Combine(row.Dir, "SiaUpdater.exe.sia-new");
                 try
                 {
-                    // Как и одиночное обновление: GitHub первым, Sia Store — резерв.
-                    // Берём GitHub, только если он не старше версии, уже найденной в Store.
-                    var chosenUrl = row.Url;
-                    var chosenSha = row.Sha;
-                    var backupUrl = "";
-                    var sourceName = "Sia Store";
-                    var chosenFileName = "";
-                    var github = GitHubSource.Resolve("SiaGlobe-dev/" + row.Folder);
-                    if (github.Offer is { } offer
-                        && Catalog.VersionGreater(offer.Version, row.Installed)
-                        && !Catalog.VersionGreater(row.Latest, offer.Version))
+                    // Обновляем только вложенный SiaUpdater.exe (и его встроенные словари).
+                    // Саму программу SiaEdit/SiaPogoda и её файлы не трогаем.
+                    var targetExe = Path.Combine(row.Dir, "SiaUpdater.exe");
+                    Log.Write($"обновить везде: {index + 1}/{total} — {row.Folder}: SiaUpdater {row.Installed} → {Upd.Version}");
+                    var targetLang = Path.Combine(row.Dir, "lang_SiaUpdater");
+                    var sourceLang = Path.Combine(sourceDir, "lang_SiaUpdater");
+                    Directory.CreateDirectory(targetLang);
+                    foreach (var language in new[] { "ru.json", "en.json", "zh.json" })
                     {
-                        chosenUrl = offer.Url;
-                        chosenSha = offer.Sha;
-                        chosenFileName = offer.FileName;
-                        backupUrl = row.Url;
-                        sourceName = "GitHub";
-                        row.Latest = offer.Version;
-                        row.Url = offer.Url;
-                        row.Sha = offer.Sha;
-                        _grid.Rows[row.GridRow].Cells[2].Value = offer.Version;
-                        Log.Write($"обновить везде: {row.Folder} — GitHub {offer.Version} выбран первым, Sia Store резерв");
+                        var from = Path.Combine(sourceLang, language);
+                        if (File.Exists(from)) File.Copy(from, Path.Combine(targetLang, language), true);
                     }
-                    else
-                    {
-                        var why = github.Offer is null ? github.Error : "версия GitHub " + github.Offer.Version;
-                        Log.Write($"обновить везде: {row.Folder} — GitHub не выбран ({why}) — источник Sia Store");
-                    }
-                    var a = new Args
-                    {
-                        Id = row.Folder, Name = row.Name, Dir = row.Dir, Exe = row.ExeName,
-                        Version = row.Installed, Mode = "release", Store = Upd.A.Store,
-                        Log = true, NoRun = !_launchAfter, NoSelf = true
-                    };
-                    Log.Write($"обновить везде: {index + 1}/{total} — {row.Folder}: {row.Installed} → {row.Latest}");
-                    Upd.DownloadSource = sourceName;
-                    Upd.DownloadFile = chosenFileName.Length > 0
-                        ? chosenFileName : Path.GetFileName(new Uri(chosenUrl).LocalPath);
-                    Upd.DownloadUrl = chosenUrl;
-                    Upd.DownloadOrigin = sourceName;
-                    await Updater.RunAsync(a, chosenUrl, chosenSha,
-                        (_, _) => { },
-                        percent => _progress.Value = Math.Clamp(percent, 0, 100),
-                        _ => { },
-                        percent => UpdateRowProgress(row, percent, index + 1, total),
-                        ct: System.Threading.CancellationToken.None,
-                        expectedVersion: row.Latest,
-                        backupUrl: backupUrl);
+                    File.WriteAllText(Path.Combine(targetLang, ".embedded-version"), Upd.Version, new UTF8Encoding(false));
 
-                    var after = ExeInspector.VersionOf(Path.Combine(row.Dir, row.ExeName));
-                    if (!VersionGuard.Same(after, row.Latest))
-                        throw new InvalidOperationException($"после обновления установлена {after}, ожидалась {row.Latest}");
+                    if (File.Exists(temp)) File.Delete(temp);
+                    File.Copy(sourceExe, temp, true);
+                    File.Move(temp, targetExe, true);
+
+                    var after = ExeInspector.VersionOf(targetExe);
+                    if (!VersionGuard.Same(after, Upd.Version))
+                        throw new InvalidOperationException($"после замены SiaUpdater.exe имеет версию {after}, ожидалась {Upd.Version}");
+                    UpdateRowProgress(row, 100, index + 1, total);
                     row.Done = true;
                     row.NeedsUpdate = false;
                     row.Installed = after;
                     _grid.Rows[row.GridRow].Cells[1].Value = after;
                     SetState(row, "updateall.status_done", "green");
                     ok++;
-                    Log.Write($"обновить везде: {row.Folder} обновлена до {after}");
+                    Log.Write($"обновить везде: {row.Folder}\\SiaUpdater.exe обновлён до {after}");
                 }
                 catch (Exception e)
                 {
                     failed++;
                     Log.Write($"обновить везде: {row.Folder} — ошибка: {e}");
-                    row.Installed = ExeInspector.VersionOf(Path.Combine(row.Dir, row.ExeName));
+                    try { if (File.Exists(temp)) File.Delete(temp); } catch { }
+                    row.Installed = ExeInspector.VersionOf(Path.Combine(row.Dir, "SiaUpdater.exe"));
                     _grid.Rows[row.GridRow].Cells[1].Value = row.Installed.Length > 0 ? row.Installed : "—";
                     ShowFailure(row, e);
                 }
                 _progress.Value = 100;
+                await Task.Yield();
             }
         }
         finally
@@ -547,7 +494,7 @@ public sealed class UpdateAllForm : Form
                 : L.F("updateall.failed_fmt", ok, total, failed);
             _progressText.Text = _summary.Text;
             _btnAll.Enabled = need > 0;
-            Log.Write($"обновить везде: итог — обновлено {ok}, ошибок {failed}, осталось требовать обновления {need}");
+            Log.Write($"обновить везде: итог — обновлено копий SiaUpdater {ok}, ошибок {failed}, осталось старых {need}");
         }
     }
 

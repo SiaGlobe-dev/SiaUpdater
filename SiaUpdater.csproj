@@ -12,9 +12,9 @@
     <!-- Высокое DPI задаём свойством проекта, а не манифестом: так требует WinForms -->
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <Nullable>enable</Nullable>
-    <Version>0.1.228</Version>
-    <FileVersion>0.1.228</FileVersion>
-    <AssemblyVersion>0.1.228</AssemblyVersion>
+    <Version>0.1.229</Version>
+    <FileVersion>0.1.229</FileVersion>
+    <AssemblyVersion>0.1.229</AssemblyVersion>
     <Product>SiaUpdater</Product>
     <FileDescription>SiaUpdater — окно обновления программ</FileDescription>
     <LangVersion>latest</LangVersion>
