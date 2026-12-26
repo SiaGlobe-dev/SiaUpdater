@@ -17,24 +17,25 @@ public sealed class SpaceWarningForm : Form
         MinimizeBox = false;
         MaximizeBox = false;
         ShowInTaskbar = false;
-        ClientSize = new Size(660, 340);
+        var k = UiFonts.K;
+        ClientSize = new Size((int)Math.Round(660f * k), (int)Math.Round(404f * k));
         BackColor = Color.FromArgb(254, 226, 226);
-        Font = new Font("Segoe UI", 11f);
+        Font = UiFonts.Ui(18);
 
         var banner = new Panel
         {
             Location = new Point(0, 0),
-            Size = new Size(660, 72),
+            Size = new Size(ClientSize.Width, (int)Math.Round(76f * k)),
             BackColor = Color.FromArgb(185, 28, 28)
         };
         var title = new Label
         {
             Text = "Мало свободного места на диске",
             ForeColor = Color.White,
-            Font = new Font("Segoe UI", 16f, FontStyle.Bold),
+            Font = UiFonts.Ui(24, FontStyle.Bold),
             AutoSize = false,
-            Location = new Point(22, 0),
-            Size = new Size(616, 72),
+            Location = new Point((int)Math.Round(22f * k), 0),
+            Size = new Size((int)Math.Round(616f * k), (int)Math.Round(76f * k)),
             TextAlign = ContentAlignment.MiddleLeft
         };
         banner.Controls.Add(title);
@@ -43,10 +44,10 @@ public sealed class SpaceWarningForm : Form
         {
             Text = problem,
             ForeColor = Color.FromArgb(127, 29, 29),
-            Font = new Font("Segoe UI", 12.5f, FontStyle.Bold),
+            Font = UiFonts.Ui(20, FontStyle.Bold),
             AutoSize = false,
-            Location = new Point(24, 92),
-            Size = new Size(612, 120)
+            Location = new Point((int)Math.Round(24f * k), (int)Math.Round(96f * k)),
+            Size = new Size((int)Math.Round(612f * k), (int)Math.Round(120f * k))
         };
 
         var note = new Label
@@ -54,21 +55,21 @@ public sealed class SpaceWarningForm : Form
             Text = "Обновление заблокировано. Освободите место на диске " +
                    "и нажмите «⟳» для повторной проверки.",
             ForeColor = Color.FromArgb(153, 27, 27),
-            Font = new Font("Segoe UI", 11.5f),
+            Font = UiFonts.Ui(18),
             AutoSize = false,
-            Location = new Point(24, 218),
-            Size = new Size(612, 54)
+            Location = new Point((int)Math.Round(24f * k), (int)Math.Round(230f * k)),
+            Size = new Size((int)Math.Round(612f * k), (int)Math.Round(84f * k))
         };
 
         var ok = new Button
         {
             Text = "Понятно",
-            Size = new Size(180, 46),
-            Location = new Point(456, 276),
+            Size = new Size((int)Math.Round(180f * k), (int)Math.Round(50f * k)),
+            Location = new Point((int)Math.Round(456f * k), (int)Math.Round(326f * k)),
             FlatStyle = FlatStyle.Flat,
             BackColor = Color.FromArgb(185, 28, 28),
             ForeColor = Color.White,
-            Font = new Font("Segoe UI", 12f, FontStyle.Bold)
+            Font = UiFonts.Ui(18, FontStyle.Bold)
         };
         ok.FlatAppearance.BorderSize = 0;
         ok.Click += (_, _) =>

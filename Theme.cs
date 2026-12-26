@@ -312,8 +312,9 @@ public static class ConfigStore
     /// <summary>Итоговый масштаб как в SiaPLC-Flasher: зум × (размер шрифта / 20), предел 0.7–1.7.</summary>
     public static double UiScale => Math.Clamp(Scale * (FontSize / 20.0), 0.7, 1.7);
 
-    /// <summary>Базовый кегль интерфейса SiaUpdater: 20 px (как в SiaPLC-Flasher) = 10.5 pt.</summary>
-    public static float FontPoints => (float)(FontSize * 0.525);
+    /// <summary>Совместимый базовый кегль: проектные 20 px × UiScale; 20 px = 15 pt.
+    /// Новые окна используют UiFonts.Ui(design_px_at20) / UiFonts.Mono(...).</summary>
+    public static float FontPoints => (float)(20.0 * UiScale * 0.75);
 
     public static bool AutoStart
     {

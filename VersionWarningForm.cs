@@ -25,10 +25,13 @@ public sealed record VersionNotice(
 /// <summary>Современное тематическое окно SiaUpdater для предупреждений о версиях.</summary>
 public sealed class VersionWarningForm : Form
 {
-    private const int W = 900;
-    private const int Pad = 36;
-    private const int CardH = 108;
-    private const int BtnH = 48;
+    // Проектные размеры при базе 20 px; умножаются на UiScale = Zoom × FontSize/20.
+    private const float DesignW = 1040f;
+    private readonly float _k;
+    private readonly int _w;
+    private readonly int _pad;
+    private readonly int _cardH;
+    private readonly int _btnH;
     private readonly VersionNotice _notice;
     private readonly bool _confirm;
     private bool _hasSecondary;
@@ -50,6 +53,11 @@ public sealed class VersionWarningForm : Form
     {
         _notice = notice;
         _confirm = confirm;
+        _k = (float)ConfigStore.UiScale;
+        _w = (int)Math.Round(DesignW * _k);
+        _pad = (int)Math.Round(40f * _k);
+        _cardH = (int)Math.Round(124f * _k);
+        _btnH = (int)Math.Round(50f * _k);
         Text = notice.Title;
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.None;
@@ -107,7 +115,7 @@ public sealed class VersionWarningForm : Form
     private void BuildButtons()
     {
         var t = ThemeManager.Current;
-        _buttonFont = UiKit.UiFont(12f, FontStyle.Bold);
+        _buttonFont = UiFonts.Ui(18, FontStyle.Bold);
         _primary.Kind = ButtonKind.Primary;
         _primary.Label = _notice.PrimaryText;
         _primary.Font = _buttonFont;
@@ -120,7 +128,7 @@ public sealed class VersionWarningForm : Form
         _secondary.Click += (_, _) => { DialogResult = DialogResult.Cancel; Close(); };
         _close.Kind = ButtonKind.Ghost;
         _close.IconKind = "close";
-        _close.Font = UiKit.UiFont(12f);
+        _close.Font = UiFonts.Ui(18);
         _close.Click += (_, _) => { DialogResult = DialogResult.Cancel; Close(); };
         Controls.Add(_primary);
         Controls.Add(_secondary);
@@ -137,59 +145,64 @@ public sealed class VersionWarningForm : Form
 
     private void LayoutNotice()
     {
-        _eyebrowFont = UiKit.UiFont(10.5f, FontStyle.Bold);
-        _titleFont = UiKit.UiFont(25.5f, FontStyle.Bold);
-        _summaryFont = UiKit.UiFont(13.2f);
-        _factLabelFont = UiKit.UiFont(10f, FontStyle.Bold);
-        _factValueFont = UiKit.MonoFont(24f, FontStyle.Bold);
-        _factNoteFont = UiKit.UiFont(10f);
-        _detailFont = UiKit.UiFont(12.2f);
-        _adviceFont = UiKit.UiFont(12.2f, FontStyle.Bold);
-        _iconFont = UiKit.UiFont(27f, FontStyle.Bold);
+        _eyebrowFont = UiFonts.Ui(16, FontStyle.Bold);
+        _titleFont = UiFonts.Ui(28, FontStyle.Bold);
+        _summaryFont = UiFonts.Ui(20);
+        _factLabelFont = UiFonts.Ui(16, FontStyle.Bold);
+        _factValueFont = UiFonts.Mono(28, FontStyle.Bold);
+        _factNoteFont = UiFonts.Ui(16);
+        _detailFont = UiFonts.Ui(18);
+        _adviceFont = UiFonts.Ui(18, FontStyle.Bold);
+        _iconFont = UiFonts.Ui(30, FontStyle.Bold);
 
-        const int innerX = Pad;
-        var innerW = W - Pad * 2;
-        var iconSize = 56;
-        _iconRect = new RectangleF(innerX, 30, iconSize, iconSize);
-        var textX = innerX + iconSize + 20;
-        var textW = W - textX - Pad - 36;
+        var k = _k;
+        var innerX = _pad;
+        var innerW = _w - _pad * 2;
+        var iconSize = (int)Math.Round(60f * k);
+        _iconRect = new RectangleF(innerX, (float)Math.Round(30f * k), iconSize, iconSize);
+        var textX = innerX + iconSize + (int)Math.Round(20f * k);
+        var textW = _w - textX - _pad - (int)Math.Round(36f * k);
         var eyebrowH = Measure(L.T("version.eyebrow"), _eyebrowFont, textW);
-        _eyebrowRect = new RectangleF(textX, 27, textW, eyebrowH);
+        _eyebrowRect = new RectangleF(textX, (float)Math.Round(26f * k), textW, eyebrowH);
         var titleH = Measure(_notice.Title, _titleFont, textW);
-        _titleRect = new RectangleF(textX, _eyebrowRect.Bottom + 1, textW, titleH);
-        var y = Math.Max(_iconRect.Bottom, _titleRect.Bottom) + 24;
+        _titleRect = new RectangleF(textX, _eyebrowRect.Bottom + (float)Math.Round(1f * k), textW, titleH);
+        var y = Math.Max(_iconRect.Bottom, _titleRect.Bottom) + (float)Math.Round(24f * k);
 
         var summaryH = Measure(_notice.Summary, _summaryFont, innerW);
         _summaryRect = new RectangleF(innerX, y, innerW, summaryH);
-        y = (int)Math.Ceiling(_summaryRect.Bottom) + 20;
+        y = (int)Math.Ceiling(_summaryRect.Bottom) + (int)Math.Round(20f * k);
 
         _factRects.Clear();
         if (_notice.Facts.Count > 0)
         {
-            var gap = 14;
+            var gap = (int)Math.Round(14f * k);
             var factW = (innerW - gap * (_notice.Facts.Count - 1)) / _notice.Facts.Count;
             for (var i = 0; i < _notice.Facts.Count; i++)
-                _factRects.Add(new RectangleF(innerX + i * (factW + gap), y, factW, CardH));
-            y += CardH + 20;
+                _factRects.Add(new RectangleF(innerX + i * (factW + gap), y, factW, _cardH));
+            y += _cardH + (int)Math.Round(20f * k);
         }
 
         var detailH = Measure(_notice.Detail, _detailFont, innerW);
         _detailRect = new RectangleF(innerX, y, innerW, detailH);
-        if (detailH > 0) y += detailH + 18;
+        if (detailH > 0) y += detailH + (int)Math.Round(18f * k);
 
-        var adviceH = Measure(_notice.Advice, _adviceFont, innerW - 52);
-        _adviceRect = new RectangleF(innerX, y, innerW, adviceH > 0 ? adviceH + 28 : 0);
-        if (adviceH > 0) y = (int)Math.Ceiling(_adviceRect.Bottom) + 24;
+        var advicePad = (int)Math.Round(26f * k);
+        var adviceH = Measure(_notice.Advice, _adviceFont, innerW - advicePad * 2);
+        var adviceBoxPad = (int)Math.Round(13f * k);
+        _adviceRect = new RectangleF(innerX, y, innerW, adviceH > 0 ? adviceH + adviceBoxPad * 2 : 0);
+        if (adviceH > 0) y = (int)Math.Ceiling(_adviceRect.Bottom) + (int)Math.Round(24f * k);
 
-        _buttonTop = (int)Math.Ceiling(y) + 4;
-        var right = W - Pad;
-        var primaryW = Math.Max(150, TextRenderer.MeasureText(_primary.Label, _buttonFont, Size.Empty, TextFormatFlags.NoPadding).Width + 52);
-        var secondaryW = _hasSecondary ? Math.Max(130, TextRenderer.MeasureText(_secondary.Label, _buttonFont, Size.Empty, TextFormatFlags.NoPadding).Width + 48) : 0;
+        _buttonTop = (int)Math.Ceiling(y) + (int)Math.Round(4f * k);
+        var right = _w - _pad;
+        var primaryW = Math.Max((int)Math.Round(150f * k), TextRenderer.MeasureText(_primary.Label, _buttonFont, Size.Empty, TextFormatFlags.NoPadding).Width + (int)Math.Round(52f * k));
+        var secondaryW = _hasSecondary ? Math.Max((int)Math.Round(130f * k), TextRenderer.MeasureText(_secondary.Label, _buttonFont, Size.Empty, TextFormatFlags.NoPadding).Width + (int)Math.Round(48f * k)) : 0;
         var primaryX = right - primaryW;
-        _primary.Bounds = new Rectangle(primaryX, _buttonTop, primaryW, BtnH);
-        if (_hasSecondary) _secondary.Bounds = new Rectangle(primaryX - 12 - secondaryW, _buttonTop, secondaryW, BtnH);
-        _close.Bounds = new Rectangle(W - 48, 16, 32, 32);
-        ClientSize = new Size(W, _buttonTop + BtnH + 28);
+        _primary.Bounds = new Rectangle(primaryX, _buttonTop, primaryW, _btnH);
+        var buttonGap = (int)Math.Round(12f * k);
+        if (_hasSecondary) _secondary.Bounds = new Rectangle(primaryX - buttonGap - secondaryW, _buttonTop, secondaryW, _btnH);
+        var closeSize = (int)Math.Round(32f * k);
+        _close.Bounds = new Rectangle(_w - (int)Math.Round(48f * k), (int)Math.Round(16f * k), closeSize, closeSize);
+        ClientSize = new Size(_w, _buttonTop + _btnH + (int)Math.Round(28f * k));
         MinimumSize = MaximumSize = Size;
     }
 
@@ -218,10 +231,11 @@ public sealed class VersionWarningForm : Form
         var accent = t.Col("accent", Color.SteelBlue);
         var danger = t.Col("alarm", Color.Firebrick);
         var tone = _notice.Danger ? danger : accent;
+        var k = _k;
         var radius = Math.Max(16f, t.CardRadius);
         using (var bg = new SolidBrush(t.Col("bg", Color.WhiteSmoke))) g.FillRectangle(bg, ClientRectangle);
         using (var border = new Pen(t.Col("line_strong", Color.Gray), 1.4f)) g.DrawPath(border, UiKit.RoundPath(new RectangleF(0.7f, 0.7f, Width - 1.4f, Height - 1.4f), radius));
-        UiKit.FillRound(g, new RectangleF(Pad, 0, Width - Pad * 2, 6), 3f, accent);
+        UiKit.FillRound(g, new RectangleF(_pad, 0, Width - _pad * 2, 6f * k), 3f * k, accent);
 
         // Знак предупреждения в мягкой теме, затем заголовок и крупная версия-лейбл.
         using (var iconBrush = new SolidBrush(tone)) g.FillEllipse(iconBrush, _iconRect);
@@ -242,12 +256,14 @@ public sealed class VersionWarningForm : Form
                 : fact.Tone == VersionFactTone.Attention ? t.Col("warn", Color.DarkGoldenrod) : accent;
             UiKit.FillRound(g, r, Math.Max(10f, t.ButtonRadius + 3f), t.Col("panel_alt", Color.WhiteSmoke));
             UiKit.StrokeRound(g, r, Math.Max(10f, t.ButtonRadius + 3f), t.Col("line_strong", Color.Gray), 1.1f);
-            UiKit.FillRound(g, new RectangleF(r.X + 1.5f, r.Y + 15f, 4f, r.Height - 30f), 2f, factTone);
-            UiKit.Text(g, fact.Label, _factLabelFont, new Rectangle((int)r.X + 18, (int)r.Y + 11, (int)r.Width - 30, 22), muted,
+            UiKit.FillRound(g, new RectangleF(r.X + 1.5f * k, r.Y + 15f * k, 4f * k, r.Height - 30f * k), 2f * k, factTone);
+            var fpad = (int)Math.Round(18f * k);
+            var fw = Math.Max(10, (int)r.Width - fpad - (int)Math.Round(12f * k));
+            UiKit.Text(g, fact.Label, _factLabelFont, new Rectangle((int)r.X + fpad, (int)r.Y + (int)Math.Round(12f * k), fw, (int)Math.Round(24f * k)), muted,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            UiKit.Text(g, fact.Value, _factValueFont, new Rectangle((int)r.X + 18, (int)r.Y + 34, (int)r.Width - 30, 38), ink,
+            UiKit.Text(g, fact.Value, _factValueFont, new Rectangle((int)r.X + fpad, (int)r.Y + (int)Math.Round(38f * k), fw, (int)Math.Round(44f * k)), ink,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            UiKit.Text(g, fact.Note, _factNoteFont, new Rectangle((int)r.X + 18, (int)r.Y + 75, (int)r.Width - 30, 22), muted,
+            UiKit.Text(g, fact.Note, _factNoteFont, new Rectangle((int)r.X + fpad, (int)r.Y + (int)Math.Round(85f * k), fw, (int)Math.Round(24f * k)), muted,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
 
@@ -258,8 +274,9 @@ public sealed class VersionWarningForm : Form
         {
             var soft = _notice.Danger ? t.Col("alarm_soft", Color.MistyRose) : t.Col("accent_soft", Color.AliceBlue);
             UiKit.FillRound(g, _adviceRect, Math.Max(10f, t.ButtonRadius + 3f), soft);
-            UiKit.FillRound(g, new RectangleF(_adviceRect.X + 1.5f, _adviceRect.Y + 10f, 4f, _adviceRect.Height - 20f), 2f, tone);
-            UiKit.Text(g, _notice.Advice, _adviceFont, new Rectangle((int)_adviceRect.X + 20, (int)_adviceRect.Y + 14, (int)_adviceRect.Width - 36, (int)_adviceRect.Height - 24), ink,
+            UiKit.FillRound(g, new RectangleF(_adviceRect.X + 1.5f * k, _adviceRect.Y + 10f * k, 4f * k, _adviceRect.Height - 20f * k), 2f * k, tone);
+            var advicePad = (int)Math.Round(26f * k);
+            UiKit.Text(g, _notice.Advice, _adviceFont, new Rectangle((int)_adviceRect.X + advicePad, (int)_adviceRect.Y + (int)Math.Round(13f * k), (int)_adviceRect.Width - advicePad * 2, (int)_adviceRect.Height - (int)Math.Round(26f * k)), ink,
                 TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
         }
     }

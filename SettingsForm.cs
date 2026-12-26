@@ -48,18 +48,19 @@ public sealed class SettingsForm : Form
     private readonly ToolTip _tip = new();
 
     private float S = 1f;
-    private Font _fontHeader = UiKit.UiFont(14f, FontStyle.Bold);
-    private Font _fontTitle = UiKit.UiFont(11.25f, FontStyle.Bold);
-    private Font _fontCaption = UiKit.UiFont(9f, FontStyle.Bold);
-    private Font _fontMono = UiKit.MonoFont(9.375f);
-    private Font _fontBadge = UiKit.MonoFont(9.375f, FontStyle.Bold);
-    private Font _fontBody = UiKit.UiFont(9.75f);
-    private Font _fontStrong = UiKit.UiFont(9.75f, FontStyle.Bold);
-    private Font _fontSmall = UiKit.UiFont(9f);
-    private Font _fontHint = UiKit.UiFont(9.375f);
-    private Font _fontAbout = UiKit.UiFont(9.375f);
-    private Font _fontButton = UiKit.UiFont(9.75f, FontStyle.Bold);
-    private Font _fontCheck = UiKit.UiFont(10.125f);
+    private float _fittedScale = -1f;
+    private Font _fontHeader = UiFonts.Ui(24, FontStyle.Bold);
+    private Font _fontTitle = UiFonts.Ui(22, FontStyle.Bold);
+    private Font _fontCaption = UiFonts.Ui(16, FontStyle.Bold);
+    private Font _fontMono = UiFonts.Mono(18);
+    private Font _fontBadge = UiFonts.Mono(18, FontStyle.Bold);
+    private Font _fontBody = UiFonts.Ui(18);
+    private Font _fontStrong = UiFonts.Ui(18, FontStyle.Bold);
+    private Font _fontSmall = UiFonts.Ui(18);
+    private Font _fontHint = UiFonts.Ui(16);
+    private Font _fontAbout = UiFonts.Ui(18);
+    private Font _fontButton = UiFonts.Ui(18, FontStyle.Bold);
+    private Font _fontCheck = UiFonts.Ui(18);
 
     private RectangleF _rGeneral, _rDisplay, _rTray, _rAbout, _rLangPill;
     private RectangleF _rUpdateLabel, _rUpdateStatus;
@@ -138,7 +139,7 @@ public sealed class SettingsForm : Form
             _tip.Dispose();
         };
 
-        ApplyWorkAreaFit();
+        ApplyWorkAreaFit(UiFonts.K);
         LayoutShell();
         SyncFromConfig();
         Shown += (_, _) => SyncFromConfig();
@@ -146,13 +147,14 @@ public sealed class SettingsForm : Form
 
     public bool HideSensitive { get; set; } = true;
 
-    private void ApplyWorkAreaFit()
+    private void ApplyWorkAreaFit(float k)
     {
+        _fittedScale = k;
         var wa = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 940, 880);
-        var w = Math.Min(DesignW, (float)Math.Floor(wa.Width * 0.94));
-        var h = Math.Min(DesignH, (float)Math.Floor(wa.Height * 0.94));
-        var minW = Math.Min(760f, (float)Math.Floor(wa.Width * 0.72));
-        var minH = Math.Min(620f, (float)Math.Floor(wa.Height * 0.66));
+        var w = Math.Min(DesignW * k, (float)Math.Floor(wa.Width * 0.94));
+        var h = Math.Min(DesignH * k, (float)Math.Floor(wa.Height * 0.94));
+        var minW = Math.Min(760f * k, (float)Math.Floor(wa.Width * 0.72));
+        var minH = Math.Min(620f * k, (float)Math.Floor(wa.Height * 0.66));
         MinimumSize = new Size((int)minW, (int)minH);
         ClientSize = new Size((int)Math.Max(w, minW), (int)Math.Max(h, minH));
     }
@@ -242,36 +244,45 @@ public sealed class SettingsForm : Form
         ApplyVisuals();
     }
 
-    private Font MakeFont(float px, FontStyle style = FontStyle.Regular) => UiKit.UiFont(Math.Max(1f, px * 0.75f * S), style);
-    private Font MakeMono(float px, FontStyle style = FontStyle.Regular) => UiKit.MonoFont(Math.Max(1f, px * 0.75f * S), style);
+    private Font MakeFont(float px, FontStyle style = FontStyle.Regular) => UiFonts.Ui(px, style);
+    private Font MakeMono(float px, FontStyle style = FontStyle.Regular) => UiFonts.Mono(px, style);
 
     private void ApplyVisuals()
     {
         if (IsDisposed) return;
         var t = ThemeManager.Current;
         S = (float)ConfigStore.UiScale;
+        if (Math.Abs(_fittedScale - S) > 0.0001f)
+        {
+            if (WindowState != FormWindowState.Maximized)
+            {
+                ApplyWorkAreaFit(S);
+                LayoutShell();
+            }
+            else _fittedScale = S;
+        }
         BackColor = t.Col("bg", Color.WhiteSmoke);
         _host.BackColor = t.Col("bg", Color.WhiteSmoke);
         _canvas.BackColor = t.Col("bg", Color.WhiteSmoke);
 
-        _fontHeader = UiKit.UiFont(14f, FontStyle.Bold);
-        _fontTitle = MakeFont(15f, FontStyle.Bold);
-        _fontCaption = MakeFont(12f, FontStyle.Bold);
-        _fontMono = MakeMono(12.5f);
-        _fontBadge = MakeMono(12.5f, FontStyle.Bold);
-        _fontBody = MakeFont(13f);
-        _fontStrong = MakeFont(13f, FontStyle.Bold);
-        _fontSmall = MakeFont(12f);
-        _fontHint = MakeFont(12.5f);
-        _fontAbout = MakeFont(12.5f);
-        _fontButton = MakeFont(13f, FontStyle.Bold);
-        _fontCheck = MakeFont(13.5f);
+        _fontHeader = MakeFont(24f, FontStyle.Bold);
+        _fontTitle = MakeFont(22f, FontStyle.Bold);
+        _fontCaption = MakeFont(16f, FontStyle.Bold);
+        _fontMono = MakeMono(18f);
+        _fontBadge = MakeMono(18f, FontStyle.Bold);
+        _fontBody = MakeFont(18f);
+        _fontStrong = MakeFont(18f, FontStyle.Bold);
+        _fontSmall = MakeFont(18f);
+        _fontHint = MakeFont(16f);
+        _fontAbout = MakeFont(18f);
+        _fontButton = MakeFont(18f, FontStyle.Bold);
+        _fontCheck = MakeFont(18f);
 
         Text = L.T("settings.window_title");
-        foreach (var b in new[] { _btnMin, _btnMax, _btnClose }) { b.Font = UiKit.UiFont(10.5f); b.RefreshLook(); }
+        foreach (var b in new[] { _btnMin, _btnMax, _btnClose }) { b.Font = MakeFont(18f); b.RefreshLook(); }
         foreach (var b in new[] { _btnRu, _btnEn, _btnZh })
         {
-            b.Font = MakeFont(12.5f, FontStyle.Bold);
+            b.Font = MakeFont(16f, FontStyle.Bold);
             b.Selected = b.Label.Equals(L.Lang.ToUpperInvariant(), StringComparison.OrdinalIgnoreCase);
             b.RefreshLook();
         }
@@ -352,7 +363,7 @@ public sealed class SettingsForm : Form
         float x = margin;
         float cardW = Math.Max(200f, canvasW - margin * 2);
         float y = top;
-        float padX = 18f * s, padT = 12f * s, titleH = 22f * s;
+        float padX = 18f * s, padT = 12f * s, titleH = 28f * s;
 
         // ── Общие параметры ────────────────────────────────────────────────
         float gTitleY = y + padT;
@@ -378,16 +389,20 @@ public sealed class SettingsForm : Form
 
         _ySep1 = yLang + pillH + 9f * s;
         _pathsY = _ySep1 + 1f + 7f * s;
-        _pathStep = 21f * s;
+        _pathStep = 24f * s;
         const int pathCount = 6;
         _ySep2 = _pathsY + pathCount * _pathStep + 6f * s;
         float yUpdate = _ySep2 + 1f + 8f * s;
-        float updH = 34f * s;
-        float btnW = Math.Min(200f * s, cardW * 0.3f);
+        float updH = 40f * s;
+        // Ширина по фактической подписи: при крупном шрифте «Проверить обновление»
+        // не должно обрезаться многоточием.
+        float btnW = Math.Min(cardW * 0.42f, Math.Max(200f * s,
+            TextRenderer.MeasureText(L.T("settings.check_update"), _fontButton, Size.Empty,
+                TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width + 40f * s));
         _btnCheckUpdate.Bounds = Rectangle.Round(new RectangleF(x + cardW - padX - btnW, yUpdate, btnW, updH));
         float statusW = Math.Max(60f, cardW - padX * 2 - btnW - 12f * s);
-        _rUpdateLabel = new RectangleF(x + padX, yUpdate, statusW, 16f * s);
-        _rUpdateStatus = new RectangleF(x + padX, yUpdate + 16f * s, statusW, 17f * s);
+        _rUpdateLabel = new RectangleF(x + padX, yUpdate, statusW, 20f * s);
+        _rUpdateStatus = new RectangleF(x + padX, yUpdate + 20f * s, statusW, 24f * s);
         float generalH = yUpdate + updH + padT - y;
         _rGeneral = new RectangleF(x, y, cardW, generalH);
         y += generalH + gap;
@@ -399,7 +414,7 @@ public sealed class SettingsForm : Form
         float trayX = x + colW + colGap;
         float rowTop = y;
         float dTitleY = rowTop + padT;
-        float capH = 18f * s, sliderH = 34f * s, hintH = 17f * s;
+        float capH = 22f * s, sliderH = 34f * s, hintH = 22f * s;
         float yFcap = dTitleY + titleH + 6f * s;
         float yFsl = yFcap + capH + 1f * s;
         float yFhint = yFsl + sliderH + 1f * s;
@@ -407,7 +422,7 @@ public sealed class SettingsForm : Form
         float yZsl = yZcap + capH + 1f * s;
         float yZhint = yZsl + sliderH + 1f * s;
         float yEff = yZhint + hintH + 5f * s;
-        float effH = 19f * s;
+        float effH = 24f * s;
         float dispH = yEff + effH + padT - rowTop;
 
         _rFontCaption = new RectangleF(dispX + padX, yFcap, colW - padX * 2, capH);
@@ -423,7 +438,7 @@ public sealed class SettingsForm : Form
         float trTitleY = rowTop + padT;
         float ctrlX = trayX + padX, ctrlW = colW - padX * 2;
         float yChk = trTitleY + titleH + 8f * s;
-        float chkH = 28f * s, chkGap = 4f * s;
+        float chkH = 32f * s, chkGap = 4f * s;
         _chkAuto.Bounds = Rectangle.Round(new RectangleF(ctrlX, yChk, ctrlW, chkH));
         _chkTray.Bounds = Rectangle.Round(new RectangleF(ctrlX, yChk + chkH + chkGap, ctrlW, chkH));
         _chkMax.Bounds = Rectangle.Round(new RectangleF(ctrlX, yChk + (chkH + chkGap) * 2, ctrlW, chkH));
@@ -443,7 +458,7 @@ public sealed class SettingsForm : Form
         float aTitleY = aTop + padT;
         float headerY = aTitleY + titleH + 8f * s;
         float logoSize = 34f * s;
-        float headerH = Math.Max(logoSize, 30f * s);
+        float headerH = Math.Max(logoSize, 32f * s);
         _rLogoAbout = new RectangleF(aX + padX, headerY, logoSize, logoSize);
         var versionText = L.F("about.version_fmt", Upd.Version);
         var vSize = TextRenderer.MeasureText(versionText, _fontBadge, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);

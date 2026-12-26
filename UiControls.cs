@@ -119,7 +119,7 @@ public sealed class ThemedButton : Control
                  ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
         BackColor = Color.Transparent;
         Cursor = Cursors.Hand;
-        Font = UiKit.UiFont(10f);
+        Font = UiFonts.Ui(18);
     }
 
     public void RefreshLook() { Invalidate(); }
@@ -342,7 +342,7 @@ public sealed class ThemedCheckBox : Control
                  ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
         BackColor = Color.Transparent;
         Cursor = Cursors.Hand;
-        Font = UiKit.UiFont(10f);
+        Font = UiFonts.Ui(18);
     }
 
     public void RefreshLook() { Invalidate(); }

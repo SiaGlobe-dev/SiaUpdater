@@ -47,18 +47,22 @@ public sealed class UpdateAllForm : Form
     private readonly ThemedButton _btnMax = new() { Kind = ButtonKind.Ghost, IconKind = "max" };
     private readonly ThemedButton _btnClose = new() { Kind = ButtonKind.Ghost, IconKind = "close" };
     private readonly Panel _footer = new();
-    private readonly Font _fontHeader = UiKit.UiFont(14f, FontStyle.Bold);
-    private const float HeaderH = 56f;
+    private readonly float _k;
+    private readonly float _headerH;
+    private readonly Font _fontHeader;
     private bool _busy;
     private bool _scanned;
 
     public UpdateAllForm(string? root = null)
     {
         _root = string.IsNullOrWhiteSpace(root) ? DefaultRoot() : root.Trim();
+        _k = (float)ConfigStore.UiScale;
+        _headerH = 56f * _k;
+        _fontHeader = UiFonts.Ui(24, FontStyle.Bold);
         var t = ThemeManager.Current;
         BackColor = t.Col("bg", Color.WhiteSmoke);
         ForeColor = t.Col("text", Color.Black);
-        Font = UiKit.UiFont(10.5f);
+        Font = UiFonts.Ui(18);
         Text = L.T("updateall.title");
         StartPosition = FormStartPosition.CenterParent;
         // Стандарт SiaGlobe: собственная шапка и панель, без системной рамки старого образца.
@@ -69,54 +73,60 @@ public sealed class UpdateAllForm : Form
         MinimizeBox = false;
         MaximizeBox = false;
         ShowInTaskbar = false;
-        ClientSize = new Size(1080, 680);
-        MinimumSize = new Size(860, 520);
+        var work = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1080);
+        var designW = Math.Min((int)Math.Round(1080f * _k), Math.Max(860, work.Width - 40));
+        var designH = Math.Min((int)Math.Round(680f * _k), Math.Max(520, work.Height - 40));
+        ClientSize = new Size(designW, designH);
+        MinimumSize = new Size(Math.Min((int)Math.Round(860f * _k), designW),
+            Math.Min((int)Math.Round(520f * _k), designH));
         KeyPreview = true;
 
         _heading.Text = L.F("updateall.root_fmt", _root);
-        _heading.Font = UiKit.UiFont(11f, FontStyle.Bold);
+        _heading.Font = UiFonts.Ui(20, FontStyle.Bold);
         _heading.ForeColor = t.Col("text", Color.Black);
         _heading.AutoEllipsis = true;
-        _heading.Location = new Point(20, 14);
-        _heading.Size = new Size(ClientSize.Width - 40, 27);
+        _heading.Location = new Point((int)Math.Round(20 * _k), (int)Math.Round(14 * _k));
+        _heading.Size = new Size(ClientSize.Width - (int)Math.Round(40 * _k), (int)Math.Round(28 * _k));
         _heading.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
         _note.Text = L.T("updateall.note");
-        _note.Font = UiKit.UiFont(9.4f);
+        _note.Font = UiFonts.Ui(16);
         _note.ForeColor = t.Col("muted", Color.DimGray);
-        _note.AutoEllipsis = true;
-        _note.Location = new Point(20, 43);
-        _note.Size = new Size(ClientSize.Width - 40, 24);
+        // Пояснение переносится по словам целиком: при крупном шрифте оно не прячется
+        // за многоточием. Высоту под фактическое число строк считает LayoutContent.
+        _note.AutoEllipsis = false;
+        _note.Location = new Point((int)Math.Round(20 * _k), (int)Math.Round(48 * _k));
+        _note.Size = new Size(ClientSize.Width - (int)Math.Round(40 * _k), (int)Math.Round(26 * _k));
         _note.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
         BuildGrid(t);
         _summary.Text = L.T("updateall.loading");
-        _summary.Font = UiKit.UiFont(10f, FontStyle.Bold);
+        _summary.Font = UiFonts.Ui(18, FontStyle.Bold);
         _summary.ForeColor = t.Col("text", Color.Black);
-        _summary.Location = new Point(20, ClientSize.Height - 100);
-        _summary.Size = new Size(ClientSize.Width - 40, 24);
+        _summary.Location = new Point((int)Math.Round(20 * _k), ClientSize.Height - (int)Math.Round(110 * _k));
+        _summary.Size = new Size(ClientSize.Width - (int)Math.Round(40 * _k), (int)Math.Round(26 * _k));
         _summary.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
         _summary.AutoEllipsis = true;
 
         _progress.Location = new Point(20, ClientSize.Height - 72);
-        _progress.Size = new Size(ClientSize.Width - 40, 16);
+        _progress.Size = new Size(ClientSize.Width - (int)Math.Round(40 * _k), Math.Max(1, (int)Math.Round(16 * _k)));
         _progress.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
         _progress.Minimum = 0;
         _progress.Maximum = 100;
         _progress.Style = ProgressBarStyle.Continuous;
 
         _progressText.Text = "";
-        _progressText.Font = UiKit.UiFont(9.2f);
+        _progressText.Font = UiFonts.Ui(16);
         _progressText.ForeColor = t.Col("muted", Color.DimGray);
-        _progressText.Location = new Point(20, ClientSize.Height - 51);
-        _progressText.Size = new Size(ClientSize.Width - 40, 22);
+        _progressText.Location = new Point((int)Math.Round(20 * _k), ClientSize.Height - (int)Math.Round(56 * _k));
+        _progressText.Size = new Size(ClientSize.Width - (int)Math.Round(40 * _k), (int)Math.Round(26 * _k));
         _progressText.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
         _progressText.AutoEllipsis = true;
 
         foreach (var system in new[] { _btnMin, _btnMax, _btnClose })
         {
-            system.Font = UiKit.UiFont(12f);
-            system.Size = new Size(36, 32);
+            system.Font = UiFonts.Ui(18);
+            system.Size = new Size((int)Math.Round(36 * _k), (int)Math.Round(32 * _k));
             system.Anchor = AnchorStyles.None;
             system.RefreshLook();
         }
@@ -126,8 +136,8 @@ public sealed class UpdateAllForm : Form
 
         _btnAll.Kind = ButtonKind.Primary;
         _btnAll.Label = L.T("updateall.apply");
-        _btnAll.Font = UiKit.UiFont(11f, FontStyle.Bold);
-        _btnAll.Size = new Size(210, 42);
+        _btnAll.Font = UiFonts.Ui(18, FontStyle.Bold);
+        _btnAll.Size = new Size((int)Math.Round(210 * _k), (int)Math.Round(42 * _k));
         _btnAll.Enabled = false;
         _btnAll.Click += async (_, _) => await RunOutdatedAsync();
 
@@ -154,7 +164,7 @@ public sealed class UpdateAllForm : Form
         Shown += async (_, _) => await ScanAsync();
         MouseDown += (_, e) =>
         {
-            if (e.Button != MouseButtons.Left || e.Y > HeaderH || _btnMin.Bounds.Contains(e.Location)
+            if (e.Button != MouseButtons.Left || e.Y > _headerH || _btnMin.Bounds.Contains(e.Location)
                 || _btnMax.Bounds.Contains(e.Location) || _btnClose.Bounds.Contains(e.Location)) return;
             if (e.Clicks >= 2) ToggleMaximize();
             else DragHeader();
@@ -192,12 +202,13 @@ public sealed class UpdateAllForm : Form
         g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
         var t = ThemeManager.Current;
         using (var bg = new SolidBrush(t.Col("bg", Color.WhiteSmoke))) g.FillRectangle(bg, ClientRectangle);
-        using (var hb = new SolidBrush(t.Col("header", Color.White))) g.FillRectangle(hb, 0, 0, ClientSize.Width, HeaderH);
-        using (var line = new Pen(t.Col("line", Color.Gray), 1f)) g.DrawLine(line, 0, HeaderH - 1f, ClientSize.Width, HeaderH - 1f);
+        using (var hb = new SolidBrush(t.Col("header", Color.White))) g.FillRectangle(hb, 0, 0, ClientSize.Width, _headerH);
+        using (var line = new Pen(t.Col("line", Color.Gray), 1f)) g.DrawLine(line, 0, _headerH - 1f, ClientSize.Width, _headerH - 1f);
 
         // Та же шапка, что у SiaUpdater SettingsForm и эталона SiaBlank:
         // логотип слева, название, системные кнопки справа.
-        var icon = new RectangleF(16f, (HeaderH - 28f) / 2f, 28f, 28f);
+        var iconSize = 28f * _k;
+        var icon = new RectangleF(16f * _k, (_headerH - iconSize) / 2f, iconSize, iconSize);
         var radius = Math.Min(t.ButtonRadius, (int)(icon.Width / 3f));
         UiKit.FillRound(g, icon, radius, t.Col("accent_soft", Color.WhiteSmoke));
         UiKit.StrokeRound(g, icon, radius, t.Col("line", Color.Gray), 1f);
@@ -213,7 +224,7 @@ public sealed class UpdateAllForm : Form
             g.InterpolationMode = oldMode;
             g.Clip = oldClip;
         }
-        UiKit.Text(g, Text, _fontHeader, new Rectangle(54, 0, Math.Max(80, ClientSize.Width - 200), (int)HeaderH),
+        UiKit.Text(g, Text, _fontHeader, new Rectangle((int)Math.Round(54 * _k), 0, Math.Max(80, ClientSize.Width - (int)Math.Round(200 * _k)), (int)_headerH),
             t.Col("header_text", Color.Black), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
     }
 
@@ -222,34 +233,44 @@ public sealed class UpdateAllForm : Form
         var w = ClientSize.Width;
         var h = ClientSize.Height;
         if (w < 200 || h < 200) return;
-        const int side = 20;
-        const int systemGap = 8, systemW = 36, systemH = 32, systemRight = 8;
-        var systemY = (int)((HeaderH - systemH) / 2f);
+        var k = _k;
+        var side = (int)Math.Round(20 * k);
+        var systemGap = (int)Math.Round(8 * k);
+        var systemW = (int)Math.Round(36 * k);
+        var systemH = (int)Math.Round(32 * k);
+        var systemRight = (int)Math.Round(8 * k);
+        var systemY = (int)((_headerH - systemH) / 2f);
         var sx = w - systemRight - systemW;
         _btnClose.SetBounds(sx, systemY, systemW, systemH); sx -= systemW + systemGap;
         _btnMax.SetBounds(sx, systemY, systemW, systemH); sx -= systemW + systemGap;
         _btnMin.SetBounds(sx, systemY, systemW, systemH);
 
-        var contentTop = (int)HeaderH + 14;
-        _heading.SetBounds(side, contentTop, Math.Max(100, w - side * 2), Math.Max(27, _heading.Font.Height + 4));
-        _note.SetBounds(side, _heading.Bottom + 2, Math.Max(100, w - side * 2), Math.Max(24, _note.Font.Height + 4));
+        var contentTop = (int)_headerH + (int)Math.Round(14 * k);
+        _heading.SetBounds(side, contentTop, Math.Max(100, w - side * 2),
+            Math.Max((int)Math.Round(28 * k), _heading.Font.Height + (int)Math.Round(4 * k)));
+        var noteW = Math.Max(100, w - side * 2);
+        var noteMeasured = TextRenderer.MeasureText(_note.Text, _note.Font, new Size(noteW, int.MaxValue),
+            TextFormatFlags.WordBreak | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+        _note.SetBounds(side, _heading.Bottom + (int)Math.Round(2 * k), noteW,
+            Math.Max((int)Math.Round(26 * k), noteMeasured.Height + (int)Math.Round(8 * k)));
 
-        var footerH = Math.Max(68, _btnAll.Height + 24);
+        var footerH = Math.Max((int)Math.Round(68 * k), _btnAll.Height + (int)Math.Round(24 * k));
         _footer.SetBounds(0, h - footerH, w, footerH);
-        var btnY = Math.Max(6, (footerH - _btnAll.Height) / 2);
+        var btnY = Math.Max((int)Math.Round(6 * k), (footerH - _btnAll.Height) / 2);
         _btnAll.SetBounds(Math.Max(side, w - side - _btnAll.Width), btnY, _btnAll.Width, _btnAll.Height);
 
-        var summaryH = Math.Max(24, _summary.Font.Height + 4);
-        var progressTextH = Math.Max(22, _progressText.Font.Height + 4);
-        var progressTextY = _footer.Top - 14 - progressTextH;
-        var progressY = progressTextY - 6 - _progress.Height;
-        var summaryY = progressY - 6 - summaryH;
+        var summaryH = Math.Max((int)Math.Round(26 * k), _summary.Font.Height + (int)Math.Round(4 * k));
+        var progressTextH = Math.Max((int)Math.Round(26 * k), _progressText.Font.Height + (int)Math.Round(4 * k));
+        var progressTextY = _footer.Top - (int)Math.Round(14 * k) - progressTextH;
+        var progressY = progressTextY - (int)Math.Round(6 * k) - _progress.Height;
+        var summaryY = progressY - (int)Math.Round(6 * k) - summaryH;
         _summary.SetBounds(side, summaryY, Math.Max(100, w - side * 2), summaryH);
         _progress.SetBounds(side, progressY, Math.Max(100, w - side * 2), _progress.Height);
         _progressText.SetBounds(side, progressTextY, Math.Max(100, w - side * 2), progressTextH);
 
-        var gridTop = _note.Bottom + 10;
-        _grid.SetBounds(side, gridTop, Math.Max(100, w - side * 2), Math.Max(100, summaryY - 12 - gridTop));
+        var gridTop = _note.Bottom + (int)Math.Round(10 * k);
+        _grid.SetBounds(side, gridTop, Math.Max(100, w - side * 2),
+            Math.Max((int)Math.Round(100 * k), summaryY - (int)Math.Round(12 * k) - gridTop));
     }
 
     private static string DefaultRoot()
@@ -271,12 +292,16 @@ public sealed class UpdateAllForm : Form
         _grid.ColumnHeadersDefaultCellStyle.ForeColor = t.Col("text", Color.Black);
         _grid.ColumnHeadersDefaultCellStyle.SelectionBackColor = t.Col("panel_alt", Color.WhiteSmoke);
         _grid.ColumnHeadersDefaultCellStyle.SelectionForeColor = t.Col("text", Color.Black);
-        _grid.ColumnHeadersDefaultCellStyle.Font = UiKit.UiFont(10.2f, FontStyle.Bold);
+        _grid.ColumnHeadersDefaultCellStyle.Font = UiFonts.Ui(16, FontStyle.Bold);
         _grid.ColumnHeadersDefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleLeft;
-        _grid.ColumnHeadersHeight = 42;
+        _grid.ColumnHeadersDefaultCellStyle.WrapMode = DataGridViewTriState.True;
+        // Двухстрочные локализованные заголовки колонок не обрезаются: высота
+        // резервирует две строки фактического шрифта плюс внутренние отступы.
+        _grid.ColumnHeadersHeight = Math.Max((int)Math.Round(56 * _k),
+            _grid.ColumnHeadersDefaultCellStyle.Font.Height * 2 + (int)Math.Round(12 * _k));
         _grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
         _grid.RowHeadersVisible = false;
-        _grid.RowTemplate.Height = 36;
+        _grid.RowTemplate.Height = (int)Math.Round(36 * _k);
         _grid.AllowUserToAddRows = false;
         _grid.AllowUserToDeleteRows = false;
         _grid.AllowUserToResizeRows = false;
@@ -289,8 +314,8 @@ public sealed class UpdateAllForm : Form
         _grid.DefaultCellStyle.ForeColor = t.Col("text", Color.Black);
         _grid.DefaultCellStyle.SelectionBackColor = t.Col("accent_soft", Color.FromArgb(255, 240, 224));
         _grid.DefaultCellStyle.SelectionForeColor = t.Col("text", Color.Black);
-        _grid.DefaultCellStyle.Font = UiKit.UiFont(10.5f);
-        _grid.DefaultCellStyle.Padding = new Padding(6, 0, 6, 0);
+        _grid.DefaultCellStyle.Font = UiFonts.Ui(18);
+        _grid.DefaultCellStyle.Padding = new Padding((int)Math.Round(6 * _k), 0, (int)Math.Round(6 * _k), 0);
         _grid.AlternatingRowsDefaultCellStyle.BackColor = t.Col("panel_alt", Color.FromArgb(250, 250, 250));
         _grid.Columns.Add(Column("updateall.col_folder", 32));
         _grid.Columns.Add(Column("updateall.col_installed", 17));

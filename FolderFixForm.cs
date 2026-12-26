@@ -17,17 +17,18 @@ public sealed class FolderFixForm : Form
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MinimizeBox = false;
         MaximizeBox = false;
-        ClientSize = new Size(760, 330);
+        var k = UiFonts.K;
+        ClientSize = new Size((int)Math.Round(760f * k), (int)Math.Round(340f * k));
         BackColor = Color.FromArgb(238, 243, 250);
-        Font = new Font("Segoe UI", 11f);
+        Font = UiFonts.Ui(18);
 
         var title = new Label
         {
             Text = "Папка: всё сразу…",
-            Font = new Font("Segoe UI", 16f, FontStyle.Bold),
+            Font = UiFonts.Ui(24, FontStyle.Bold),
             ForeColor = Color.FromArgb(21, 76, 166),
             AutoSize = true,
-            Location = new Point(24, 20)
+            Location = new Point((int)Math.Round(24f * k), (int)Math.Round(18f * k))
         };
 
         var text = new Label
@@ -38,22 +39,22 @@ public sealed class FolderFixForm : Form
                    "Делать это стоит, если Windows после скачивания архива ругается на файлы " +
                    "или значок в трее не появляется. Операция меняет права файлов рядом с программой, " +
                    "поэтому выполняется только по этой кнопке.",
-            Font = new Font("Segoe UI", 11f),
+            Font = UiFonts.Ui(18),
             ForeColor = Color.FromArgb(36, 64, 107),
             AutoSize = false,
-            Size = new Size(712, 170),
-            Location = new Point(24, 62)
+            Size = new Size((int)Math.Round(712f * k), (int)Math.Round(184f * k)),
+            Location = new Point((int)Math.Round(24f * k), (int)Math.Round(64f * k))
         };
 
         var run = new Button
         {
             Text = "Выполнить",
-            Size = new Size(200, 44),
-            Location = new Point(24, 258),
+            Size = new Size((int)Math.Round(200f * k), (int)Math.Round(46f * k)),
+            Location = new Point((int)Math.Round(24f * k), (int)Math.Round(264f * k)),
             FlatStyle = FlatStyle.Flat,
             BackColor = Color.FromArgb(0, 80, 250),
             ForeColor = Color.White,
-            Font = new Font("Segoe UI", 11.5f, FontStyle.Bold)
+            Font = UiFonts.Ui(18, FontStyle.Bold)
         };
         run.FlatAppearance.BorderSize = 0;
         run.Click += (_, _) =>
@@ -65,12 +66,12 @@ public sealed class FolderFixForm : Form
         var cancel = new Button
         {
             Text = "Отмена",
-            Size = new Size(160, 44),
-            Location = new Point(236, 258),
+            Size = new Size((int)Math.Round(160f * k), (int)Math.Round(46f * k)),
+            Location = new Point((int)Math.Round(236f * k), (int)Math.Round(264f * k)),
             FlatStyle = FlatStyle.Flat,
             BackColor = Color.FromArgb(226, 232, 240),
             ForeColor = Color.FromArgb(15, 35, 64),
-            Font = new Font("Segoe UI", 11.5f)
+            Font = UiFonts.Ui(18)
         };
         cancel.FlatAppearance.BorderColor = Color.FromArgb(203, 213, 225);
         cancel.Click += (_, _) =>

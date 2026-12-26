@@ -82,6 +82,7 @@ public sealed class MainForm : Form
     private readonly int[] _steps = new int[Updater.StepCount];
     private string _selfStateKey = "self.checking";
     private object?[] _selfStateArgs = Array.Empty<object?>();
+    private bool _showSelfCaption = true;
     private string _statusKey = "";
     private string _statusRaw = "";
     private object?[] _statusArgs = Array.Empty<object?>();
@@ -100,6 +101,7 @@ public sealed class MainForm : Form
     private string _availableBuilt = "";
 
     private float K = 1f;
+    private float _fittedK = -1f;
     private float _headerH = 64f;
     private float _footerH = 34f;
     private RectangleF _headerRect, _leftTop, _leftDisk, _rightCard, _footerRect;
@@ -156,7 +158,11 @@ public sealed class MainForm : Form
             if (!_selfOnly) await ResolveGitHubAsync();
             if (!_selfOnly) await ResolveAsync();
         };
-        Resize += (_, _) => { LayoutAll(); Invalidate(); };
+        Resize += (_, _) =>
+        {
+            if (WindowState == FormWindowState.Normal && Math.Abs(_fittedK - K) > 0.001f) FitMainWindow(K);
+            LayoutAll(); Invalidate();
+        };
         MouseDown += (_, e) => { if (e.Button == MouseButtons.Left && e.Y <= _headerH) DragWindow(); };
         KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape && _running == false) CloseAction(); };
         FormClosing += OnFormClosing;
@@ -287,13 +293,38 @@ public sealed class MainForm : Form
         ApplyTextsAndFonts();
         if (initial)
         {
-            var k = (float)ConfigStore.Scale;
-            ClientSize = new Size((int)Math.Round(1240f * k), (int)Math.Round(820f * k));
+            var k = (float)ConfigStore.UiScale;
+            FitMainWindow(k);
             if (ConfigStore.OpenMaximized) WindowState = FormWindowState.Maximized;
         }
+        else if (WindowState == FormWindowState.Normal && Math.Abs(_fittedK - K) > 0.001f)
+            FitMainWindow(K);
         LayoutAll();
         Invalidate();
         _settings?.SyncFromConfig();
+    }
+
+    /// <summary>
+    /// Подогнать окно под новый UiScale (ползунок шрифта/масштаба). Если проектная
+    /// высота больше экрана, окно занимает экран целиком, а не центрируется за его
+    /// пределами. При возврате из максимизированного вида Resize докладывает размер.
+    /// </summary>
+    private void FitMainWindow(float k)
+    {
+        _fittedK = k;
+        var screen = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1920, 1080);
+        var wa = Screen.PrimaryScreen?.WorkingArea ?? screen;
+        var targetW = Math.Min((int)Math.Round(1240f * k), screen.Width);
+        var targetH = Math.Min((int)Math.Round(820f * k), screen.Height);
+        MinimumSize = new Size(Math.Min((int)Math.Round(1180f * k), targetW),
+            Math.Min((int)Math.Round(820f * k), targetH));
+        ClientSize = new Size(targetW, targetH);
+        if (WindowState != FormWindowState.Normal) return;
+        if (targetW <= wa.Width && targetH <= wa.Height)
+            Location = new Point(wa.X + (wa.Width - targetW) / 2, wa.Y + (wa.Height - targetH) / 2);
+        else
+            Location = new Point(Math.Max(screen.X, screen.X + (screen.Width - targetW) / 2),
+                Math.Max(screen.Y, screen.Y + (screen.Height - targetH) / 2));
     }
 
     private ThemedButton[] Segments => new[] { _btnRu, _btnEn, _btnZh };
@@ -301,14 +332,14 @@ public sealed class MainForm : Form
     private void ApplyTextsAndFonts()
     {
         var t = ThemeManager.Current;
-        K = (float)ConfigStore.Scale;
+        // Единый масштаб окна от FontSize/20 × Zoom: шрифты и геометрия растут вместе.
+        K = (float)ConfigStore.UiScale;
         BackColor = t.Col("bg", Color.WhiteSmoke);
         Text = L.T("app.title");
-        var fs = ConfigStore.FontPoints;
-        var ui = UiKit.UiFont(fs);
-        var seg = UiKit.UiFont(Math.Max(8f, fs - 2.0f));
-        var buttonFont = UiKit.UiFont(fs);
-        var primaryFont = UiKit.UiFont(Math.Max(8f, fs - 1f), FontStyle.Bold);
+        var ui = UiFonts.Ui(18);
+        var seg = UiFonts.Ui(16);
+        var buttonFont = UiFonts.Ui(18);
+        var primaryFont = UiFonts.Ui(18, FontStyle.Bold);
 
         foreach (var b in Segments)
         {
@@ -330,7 +361,7 @@ public sealed class MainForm : Form
         _btnSaveGitHub.Font = buttonFont; _btnSaveGitHub.Label = L.T("buttons.save_github"); _btnSaveGitHub.RefreshLook();
         _btnDotnet.Font = buttonFont; _btnDotnet.Label = L.T("buttons.dotnet"); _btnDotnet.RefreshLook();
         _btnCloseWindow.Font = buttonFont; _btnCloseWindow.Label = L.T("buttons.close"); _btnCloseWindow.RefreshLook();
-        _btnUpdateAll.Font = UiKit.UiFont(Math.Max(9f, fs), FontStyle.Bold); _btnUpdateAll.Label = L.T("buttons.update_all"); _btnUpdateAll.RefreshLook();
+        _btnUpdateAll.Font = UiFonts.Ui(18, FontStyle.Bold); _btnUpdateAll.Label = L.T("buttons.update_all"); _btnUpdateAll.RefreshLook();
         _slider.RefreshLook();
         _btnCheckSpace.Font = buttonFont; _btnCheckSpace.Label = L.T("disk.check"); _btnCheckSpace.RefreshLook();
         _btnFixAll.Font = buttonFont; _btnFixAll.Label = L.T("buttons.fix_all"); _btnFixAll.RefreshLook();
@@ -364,7 +395,7 @@ public sealed class MainForm : Form
     private void LayoutAll()
     {
         if (ClientSize.Width <= 0) return;
-        K = (float)ConfigStore.Scale;
+        K = (float)ConfigStore.UiScale;
         var k = K;
         var w = ClientSize.Width;
         var h = ClientSize.Height;
@@ -400,7 +431,7 @@ public sealed class MainForm : Form
         var totalThemes = 0f;
         foreach (var b in _themeButtons.Values)
         {
-            b.Font = UiKit.UiFont(Math.Max(8f, ConfigStore.FontPoints - 2.0f));
+            b.Font = UiFonts.Ui(16);
             var tw = Math.Max(70f * k, TextRenderer.MeasureText(b.Label, b.Font, Size.Empty, TextFormatFlags.NoPadding).Width + 26f * k);
             b.Tag = tw;
             totalThemes += tw + 6f * k;
@@ -448,8 +479,7 @@ public sealed class MainForm : Form
         _rSelfBar = new RectangleF(_leftTop.X + pad, _leftTop.Y + 86f * k, _leftTop.Width - pad * 2, 14f * k);
         _rSelfState = new RectangleF(_leftTop.X + pad, _leftTop.Y + 114f * k, _leftTop.Width - pad * 2, Math.Max(36f * k, _leftTop.Height - 114f * k - 62f * k));
         _rSelfCaption = new RectangleF(_leftTop.X + pad, _leftTop.Bottom - 54f * k, _leftTop.Width - pad * 2, 44f * k);
-        _btnUpdateAll.Bounds = Rectangle.Round(new RectangleF(_rSelfState.X, _rSelfState.Y + 40f * k,
-            Math.Min(_rSelfState.Width, 260f * k), 40f * k));
+        PlaceSelfAction();
 
         var dPad = 18f * k;
         var dInnerX = _leftDisk.X + dPad;
@@ -512,6 +542,27 @@ public sealed class MainForm : Form
             secX += wanted + secGap;
         }
         _progressAnchorY = secondaryY;
+    }
+
+    /// <summary>
+    /// Кнопка «Обновить везде» идёт под фактическим текстом состояния. При крупном
+    /// шрифте статус может занять две-три строки: кнопка не наезжает на него, а
+    /// поясняющая подпись внизу карточки уступает место, если строк стало больше.
+    /// </summary>
+    private void PlaceSelfAction()
+    {
+        if (_rSelfState.Width <= 1 || _rSelfState.Height <= 1) return;
+        var k = K;
+        var state = _selfStateKey.Length > 0 ? L.F(_selfStateKey, _selfStateArgs) : "";
+        var stateFont = UiFonts.Ui(18);
+        var stateH = TextRenderer.MeasureText(state, stateFont,
+            new Size(Math.Max(1, (int)Math.Floor(_rSelfState.Width)), int.MaxValue),
+            TextFormatFlags.WordBreak | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Height;
+        var buttonH = 40f * k;
+        var top = _rSelfState.Y + Math.Max(40f * k, stateH + 6f * k);
+        _btnUpdateAll.Bounds = Rectangle.Round(new RectangleF(_rSelfState.X, top,
+            Math.Min(_rSelfState.Width, 260f * k), buttonH));
+        _showSelfCaption = top + buttonH + 2f * k <= _rSelfCaption.Y;
     }
 
     // ── рисование окна ──────────────────────────────────────────────────────
@@ -597,13 +648,12 @@ public sealed class MainForm : Form
             g.Clip = oldClip;
         }
         var titleX = (int)(18f * k + logoSize + 10f * k);
-        var fs = ConfigStore.FontPoints;
-        UiKit.Text(g, L.T("app.title"), UiKit.UiFont(fs + 4.5f, FontStyle.Bold),
+        UiKit.Text(g, L.T("app.title"), UiFonts.Ui(24, FontStyle.Bold),
             new Rectangle(titleX, (int)(9f * k), (int)(220f * k), (int)(28f * k)), t.Col("header_text", Color.Black),
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
         var subtitle = t.Label("header_subtitle", L.Lang);
         if (subtitle.Length == 0) subtitle = t.DisplayName;
-        UiKit.Text(g, subtitle, UiKit.UiFont(Math.Max(8f, fs - 2.0f)),
+        UiKit.Text(g, subtitle, UiFonts.Ui(16),
             new Rectangle(titleX, (int)(34f * k), (int)(360f * k), (int)(22f * k)), t.Col("accent", Color.SteelBlue),
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
@@ -645,54 +695,53 @@ public sealed class MainForm : Form
     {
         DrawCard(g, _leftTop, t);
         var k = K;
-        var fs = ConfigStore.FontPoints;
         var pad = 18f * k;
         var ink = t.Col("text", Color.Black);
         var muted = t.Col("muted", Color.DimGray);
-        UiKit.Text(g, L.T("self.title"), UiKit.UiFont(fs + 1.2f, FontStyle.Bold),
+        UiKit.Text(g, L.T("self.title"), UiFonts.Ui(20, FontStyle.Bold),
             new Rectangle((int)(_leftTop.X + pad), (int)(_leftTop.Y + 16f * k), (int)(_leftTop.Width - pad * 2), (int)(26f * k)), ink);
-        UiKit.Text(g, L.F("self.version", Upd.Version, Upd.Build), UiKit.UiFont(Math.Max(8.5f, fs - 1.0f)),
+        UiKit.Text(g, L.F("self.version", Upd.Version, Upd.Build), UiFonts.Ui(16),
             new Rectangle((int)(_leftTop.X + pad), (int)(_leftTop.Y + 46f * k), (int)(_leftTop.Width - pad * 2), (int)(24f * k)), muted);
         DrawBar(g, _rSelfBar, _selfProgress, t);
         var state = _selfStateKey.Length > 0 ? L.F(_selfStateKey, _selfStateArgs) : "";
-        UiKit.Text(g, state, UiKit.UiFont(Math.Max(9f, fs - 0.3f)),
+        UiKit.Text(g, state, UiFonts.Ui(18),
             Rectangle.Round(_rSelfState), ink,
             TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
-        UiKit.Text(g, L.T("self.caption"), UiKit.UiFont(Math.Max(8f, fs - 1.6f)),
-            Rectangle.Round(_rSelfCaption), muted,
-            TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+        if (_showSelfCaption)
+            UiKit.Text(g, L.T("self.caption"), UiFonts.Ui(16),
+                Rectangle.Round(_rSelfCaption), muted,
+                TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
     }
 
     private void DrawDiskCard(Graphics g, UpdTheme t)
     {
         DrawCard(g, _leftDisk, t);
         var k = K;
-        var fs = ConfigStore.FontPoints;
         var pad = 18f * k;
         var ink = t.Col("text", Color.Black);
         var muted = t.Col("muted", Color.DimGray);
         var accent = t.Col("accent", Color.SteelBlue);
-        UiKit.Text(g, L.T("disk.title"), UiKit.UiFont(fs + 1.2f, FontStyle.Bold),
+        UiKit.Text(g, L.T("disk.title"), UiFonts.Ui(20, FontStyle.Bold),
             new Rectangle((int)(_leftDisk.X + pad), (int)(_leftDisk.Y + 16f * k), (int)(_leftDisk.Width - pad * 2), (int)(26f * k)), ink);
-        UiKit.Text(g, L.T("disk.caption"), UiKit.UiFont(Math.Max(8f, fs - 1.4f)),
+        UiKit.Text(g, L.T("disk.caption"), UiFonts.Ui(16),
             new Rectangle((int)(_leftDisk.X + pad), (int)(_leftDisk.Y + 46f * k), (int)(_leftDisk.Width - pad * 2), (int)(24f * k)), muted);
 
-        UiKit.Text(g, _spaceGb + " " + L.T("unit.gb"), UiKit.MonoFont(fs + 11f, FontStyle.Bold), Rectangle.Round(_rDiskValue), accent,
+        UiKit.Text(g, _spaceGb + " " + L.T("unit.gb"), UiFonts.Mono(32, FontStyle.Bold), Rectangle.Round(_rDiskValue), accent,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
 
         var (freeGb, totalGb) = DiskStats();
         DrawBar(g, _rDiskFreeBar, totalGb > 0 ? freeGb / totalGb * 100.0 : 0, t);
         UiKit.Text(g, L.F("disk.free", freeGb.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture), totalGb.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)),
-            UiKit.UiFont(Math.Max(8f, fs - 1.5f)), Rectangle.Round(_rDiskFreeText), muted);
+            UiFonts.Ui(16), Rectangle.Round(_rDiskFreeText), muted);
 
         var showingMsg = _diskMsgUntil > Environment.TickCount64 && _diskMsgKey.Length > 0;
         var hint = showingMsg ? L.F(_diskMsgKey, _diskMsgArgs) : L.F("disk.hint", _spaceGb);
         var hintColor = showingMsg && _diskMsgError ? t.Col("alarm", Color.Firebrick) : muted;
-        UiKit.Text(g, hint, UiKit.UiFont(Math.Max(8.2f, fs - 1.2f)), Rectangle.Round(_rDiskHint), hintColor,
+        UiKit.Text(g, hint, UiFonts.Ui(16), Rectangle.Round(_rDiskHint), hintColor,
             TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
         if (Environment.TickCount64 < _spaceOkUntil)
         {
-            UiKit.Text(g, L.T("disk.ok"), UiKit.UiFont(fs, FontStyle.Bold), Rectangle.Round(_rDiskOk), t.Col("green", Color.Green),
+            UiKit.Text(g, L.T("disk.ok"), UiFonts.Ui(18, FontStyle.Bold), Rectangle.Round(_rDiskOk), t.Col("green", Color.Green),
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
         }
     }
@@ -701,7 +750,6 @@ public sealed class MainForm : Form
     {
         DrawCard(g, _rightCard, t);
         var k = K;
-        var fs = ConfigStore.FontPoints;
         var pad = 22f * k;
         var x = _rightCard.X + pad;
         var w = _rightCard.Width - pad * 2;
@@ -711,13 +759,13 @@ public sealed class MainForm : Form
         var alarm = t.Col("alarm", Color.Firebrick);
 
         var title = _selfOnly ? L.T("upd.already") : (string.IsNullOrWhiteSpace(Upd.A.Name) ? L.T("upd.title") : L.F("upd.title_named", Upd.A.Name));
-        UiKit.Text(g, title, UiKit.UiFont(fs + 4f, FontStyle.Bold), new Rectangle((int)x, (int)(_rightCard.Y + 14f * k), (int)w, (int)(34f * k)), ink);
+        UiKit.Text(g, title, UiFonts.Ui(24, FontStyle.Bold), new Rectangle((int)x, (int)(_rightCard.Y + 14f * k), (int)w, (int)(34f * k)), ink);
 
         var cur = _selfOnly ? L.T("upd.already_desc") : CurrentLine();
-        UiKit.Text(g, cur, UiKit.UiFont(Math.Max(8.5f, fs - 0.9f)), new Rectangle((int)x, (int)(_rightCard.Y + 48f * k), (int)w, (int)(22f * k)), muted);
+        UiKit.Text(g, cur, UiFonts.Ui(18), new Rectangle((int)x, (int)(_rightCard.Y + 48f * k), (int)w, (int)(24f * k)), muted);
 
         var plan = _planKey.Length > 0 ? L.F(_planKey, _planArgs) : _planRaw;
-        UiKit.Text(g, plan, UiKit.UiFont(Math.Max(9f, fs - 0.2f), FontStyle.Bold), new Rectangle((int)x, (int)(_rightCard.Y + 70f * k), (int)w, (int)(24f * k)), _planFault ? alarm : ink);
+        UiKit.Text(g, plan, UiFonts.Ui(18, FontStyle.Bold), new Rectangle((int)x, (int)(_rightCard.Y + 70f * k), (int)w, (int)(26f * k)), _planFault ? alarm : ink);
         var note = _noteKey.Length > 0 ? L.F(_noteKey, _noteArgs) : (_sourceFolder.Length > 0 ? L.F("upd.source", _sourceFolder) : "");
         var githubVersion = Upd.GitHubOffer?.Version ?? "";
         var storeVersion = Upd.AvailableVersion ?? "";
@@ -730,12 +778,12 @@ public sealed class MainForm : Form
             UiKit.StrokeRound(g, banner, Math.Max(8f, t.ButtonRadius - 2f), alarm, 1.15f);
             UiKit.FillRound(g, new RectangleF(banner.X + 1.5f, banner.Y + 5f, 4f, banner.Height - 10f), 2f, alarm);
             UiKit.Text(g, L.F("upd.source_mismatch_banner", storeVersion, githubVersion),
-                UiKit.UiFont(Math.Max(8.4f, fs - 1.55f), FontStyle.Bold),
+                UiFonts.Ui(16, FontStyle.Bold),
                 new Rectangle((int)banner.X + 14, (int)banner.Y, (int)banner.Width - 24, (int)banner.Height), ink,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
         else if (note.Length > 0)
-            UiKit.Text(g, note, UiKit.UiFont(Math.Max(8.3f, fs - 1.3f)), new Rectangle((int)x, (int)(_rightCard.Y + 94f * k), (int)w, (int)(22f * k)), _planFault ? alarm : muted);
+            UiKit.Text(g, note, UiFonts.Ui(16), new Rectangle((int)x, (int)(_rightCard.Y + 94f * k), (int)w, (int)(24f * k)), _planFault ? alarm : muted);
 
         // Карточки версий.
         var chipY = _rightCard.Y + 122f * k;
@@ -750,9 +798,9 @@ public sealed class MainForm : Form
             UiKit.FillRound(g, chip, t.ButtonRadius, t.Col("panel_alt", Color.WhiteSmoke));
             UiKit.StrokeRound(g, chip, t.ButtonRadius, t.Col("line", Color.Gray), 1f);
         }
-        var small = UiKit.UiFont(Math.Max(8f, fs - 1.7f));
+        var small = UiFonts.Ui(16);
         UiKit.Text(g, L.T("upd.current"), small, new Rectangle((int)(leftChip.X + 12f * k), (int)(leftChip.Y + 6f * k), (int)(chipW - 24f * k), (int)(20f * k)), muted);
-        UiKit.Text(g, TargetVersion(), UiKit.MonoFont(fs + 1f, FontStyle.Bold), new Rectangle((int)(leftChip.X + 12f * k), (int)(leftChip.Y + 24f * k), (int)(chipW - 24f * k), (int)(26f * k)), ink);
+        UiKit.Text(g, TargetVersion(), UiFonts.Mono(20, FontStyle.Bold), new Rectangle((int)(leftChip.X + 12f * k), (int)(leftChip.Y + 24f * k), (int)(chipW - 24f * k), (int)(28f * k)), ink);
         UiKit.Text(g, L.T("upd.github"), small, new Rectangle((int)(githubChip.X + 12f * k), (int)(githubChip.Y + 6f * k), (int)(chipW - 24f * k), (int)(20f * k)), muted);
         // «—» больше не используется: пока источник проверяется, так и пишем;
         // если он действительно не ответил/в нём нет релиза — «недоступно».
@@ -760,16 +808,16 @@ public sealed class MainForm : Form
         var githubChipValue = string.IsNullOrWhiteSpace(githubVersion)
             ? L.T(_githubLookupDone ? "upd.unavailable" : "upd.checking") : githubVersion;
         var githubChipColor = string.IsNullOrWhiteSpace(githubVersion) ? muted : t.Col("blue", Color.SteelBlue);
-        UiKit.Text(g, githubChipValue, UiKit.MonoFont(fs + 1f, FontStyle.Bold), new Rectangle((int)(githubChip.X + 12f * k), (int)(githubChip.Y + 24f * k), (int)(chipW - 24f * k), (int)(26f * k)), githubChipColor);
+        UiKit.Text(g, githubChipValue, UiFonts.Mono(20, FontStyle.Bold), new Rectangle((int)(githubChip.X + 12f * k), (int)(githubChip.Y + 24f * k), (int)(chipW - 24f * k), (int)(28f * k)), githubChipColor);
         UiKit.Text(g, L.T("upd.available"), small, new Rectangle((int)(rightChip.X + 12f * k), (int)(rightChip.Y + 6f * k), (int)(chipW - 24f * k), (int)(20f * k)), muted);
         var avail = string.IsNullOrWhiteSpace(storeVersion)
             ? L.T(_storeLookupDone ? "upd.unavailable" : "upd.checking") : storeVersion;
-        UiKit.Text(g, avail, UiKit.MonoFont(fs + 1f, FontStyle.Bold), new Rectangle((int)(rightChip.X + 12f * k), (int)(rightChip.Y + 24f * k), (int)(chipW - 24f * k), (int)(26f * k)), accent);
+        UiKit.Text(g, avail, UiFonts.Mono(20, FontStyle.Bold), new Rectangle((int)(rightChip.X + 12f * k), (int)(rightChip.Y + 24f * k), (int)(chipW - 24f * k), (int)(28f * k)), accent);
 
-        UiKit.Text(g, L.T("key.label"), UiKit.UiFont(Math.Max(8.2f, fs - 1.4f)), new Rectangle((int)x, (int)(_rightCard.Y + 186f * k), (int)w, (int)(22f * k)), muted);
+        UiKit.Text(g, L.T("key.label"), UiFonts.Ui(16), new Rectangle((int)x, (int)(_rightCard.Y + 186f * k), (int)w, (int)(24f * k)), muted);
 
         // Этапы обновления.
-        UiKit.Text(g, L.T("steps.title"), UiKit.UiFont(fs + 0.3f, FontStyle.Bold), new Rectangle((int)x, (int)(_rightCard.Y + 264f * k), (int)w, (int)(24f * k)), ink);
+        UiKit.Text(g, L.T("steps.title"), UiFonts.Ui(20, FontStyle.Bold), new Rectangle((int)x, (int)(_rightCard.Y + 264f * k), (int)w, (int)(26f * k)), ink);
         var colW = w / Updater.StepCount;
         var cy = _rightCard.Y + 292f * k + 16f * k;
         var radius = 14f * k;
@@ -783,7 +831,7 @@ public sealed class MainForm : Form
                 g.DrawLine(pen, x1, cy, x2, cy);
             }
         }
-        var stepFont = UiKit.UiFont(Math.Max(8f, fs - 1.9f));
+        var stepFont = UiFonts.Ui(16);
         for (var i = 0; i < Updater.StepCount; i++)
         {
             var cxf = x + colW * (i + 0.5f);
@@ -810,7 +858,7 @@ public sealed class MainForm : Form
             else
             {
                 var label = state == 3 ? "!" : (i + 1).ToString();
-                UiKit.Text(g, label, UiKit.UiFont(fs - 0.4f, FontStyle.Bold), Rectangle.Round(cc),
+                UiKit.Text(g, label, UiFonts.Ui(18, FontStyle.Bold), Rectangle.Round(cc),
                     state == 1 || state == 3 ? Color.White : muted,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
             }
@@ -844,9 +892,9 @@ public sealed class MainForm : Form
             UiKit.StrokeRound(g, infoRect, t.ButtonRadius, t.Col("line_strong", Color.Gray), 1.2f);
             UiKit.FillRound(g, new RectangleF(infoRect.X + 1.2f * k, infoRect.Y + 6f * k, 4f * k, infoRect.Height - 12f * k), 2f * k, accent);
 
-            var infoFont = UiKit.UiFont(Math.Max(8.5f, fs - 1.6f), FontStyle.Regular);
-            var sourceFont = UiKit.UiFont(Math.Max(8.5f, fs - 1.6f), FontStyle.Bold);
-            var lineH = Math.Max((int)Math.Ceiling(fs - 2f), TextRenderer.MeasureText("Ай", infoFont, Size.Empty, TextFormatFlags.NoPadding).Height);
+            var infoFont = UiFonts.Ui(16, FontStyle.Regular);
+            var sourceFont = UiFonts.Ui(16, FontStyle.Bold);
+            var lineH = Math.Max((int)Math.Ceiling(UiFonts.Px(22)), TextRenderer.MeasureText("Ай", infoFont, Size.Empty, TextFormatFlags.NoPadding).Height);
             var freeV = Math.Max(0f, infoH - lineH * sourceRows.Count);
             var firstY = infoRect.Y + Math.Max(2f * k, freeV * 0.42f);
             var textX = infoRect.X + 14f * k;
@@ -869,7 +917,7 @@ public sealed class MainForm : Form
         var status = _running && action.Length > 0 ? action : StatusText();
         if (status.Length > 0 && statusRect.Height >= 18f * k)
         {
-            UiKit.Text(g, status, UiKit.UiFont(Math.Max(8.6f, fs - 1.2f), _faultStatus || _spaceFault ? FontStyle.Bold : FontStyle.Regular),
+            UiKit.Text(g, status, UiFonts.Ui(18, _faultStatus || _spaceFault ? FontStyle.Bold : FontStyle.Regular),
                 Rectangle.Round(statusRect), _faultStatus || _spaceFault ? alarm : ink,
                 TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
         }
@@ -877,16 +925,16 @@ public sealed class MainForm : Form
         // Отдельный прогресс получения самого ZIP: 100% здесь — файл уже на диске,
         // даже когда общий прогресс ещё идёт по распаковке и замене файлов.
         var fileCapH = 24f * k;
-        UiKit.Text(g, L.T("download.progress_title"), UiKit.UiFont(Math.Max(8.5f, fs - 1.3f), FontStyle.Bold),
+        UiKit.Text(g, L.T("download.progress_title"), UiFonts.Ui(16, FontStyle.Bold),
             new Rectangle((int)x, (int)fileCapTop, (int)(w * 0.65f), (int)fileCapH), ink);
-        UiKit.Text(g, Math.Clamp(_fileProgress, 0, 100) + "%", UiKit.MonoFont(fs, FontStyle.Bold),
+        UiKit.Text(g, Math.Clamp(_fileProgress, 0, 100) + "%", UiFonts.Mono(18, FontStyle.Bold),
             new Rectangle((int)(x + w * 0.65f), (int)fileCapTop, (int)(w * 0.35f), (int)fileCapH), accent,
             TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
         DrawBar(g, fileBar, _fileProgress, t);
 
         var capY = overallCapTop;
-        UiKit.Text(g, L.T("progress.title"), UiKit.UiFont(Math.Max(8.5f, fs - 1.1f)), new Rectangle((int)x, (int)capY, (int)(w * 0.6f), (int)(24f * k)), muted);
-        UiKit.Text(g, Math.Clamp(_progress, 0, 100) + "%", UiKit.MonoFont(fs + 0.2f, FontStyle.Bold),
+        UiKit.Text(g, L.T("progress.title"), UiFonts.Ui(18), new Rectangle((int)x, (int)capY, (int)(w * 0.6f), (int)(26f * k)), muted);
+        UiKit.Text(g, Math.Clamp(_progress, 0, 100) + "%", UiFonts.Mono(20, FontStyle.Bold),
             new Rectangle((int)(x + w * 0.6f), (int)capY, (int)(w * 0.4f), (int)(24f * k)), _spaceFault || _faultStatus ? alarm : accent,
             TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
         var bar = new RectangleF(x, _progressAnchorY - 38f * k, w, 16f * k);
@@ -898,8 +946,7 @@ public sealed class MainForm : Form
         var k = K;
         using (var br = new SolidBrush(t.Col("header", Color.White))) g.FillRectangle(br, _footerRect);
         using (var line = new Pen(t.Col("line", Color.Gray), 1f)) g.DrawLine(line, 0, _footerRect.Y, ClientSize.Width, _footerRect.Y);
-        var fs = ConfigStore.FontPoints;
-        var small = UiKit.UiFont(Math.Max(7.8f, fs - 2.2f));
+        var small = UiFonts.Ui(16);
         var muted = t.Col("muted", Color.DimGray);
         var pipeOn = _pipe.Listening;
         var right = "● " + (pipeOn ? L.T("footer.pipe_on") : L.T("footer.pipe_off")) + "  ·  " + L.T("app.title") + " " + L.F("footer.version", Upd.Version) + " · " + Upd.Mode;
@@ -943,7 +990,7 @@ public sealed class MainForm : Form
 
     private void SetSelfState(string key, params object?[] args)
     {
-        _selfStateKey = key; _selfStateArgs = args; Invalidate();
+        _selfStateKey = key; _selfStateArgs = args; PlaceSelfAction(); Invalidate();
         // Кнопка нужна не только при ручном запуске SiaUpdater.exe без аргументов.
         // Когда окно открыто из SiaAI-Status или другой программы, слева всё равно
         // идёт самообновление SiaUpdater — состояние «последняя версия» общее.
